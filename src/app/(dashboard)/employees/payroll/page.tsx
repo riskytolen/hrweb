@@ -55,6 +55,7 @@ import WorksheetSheetFullscreen from "./components/WorksheetSheetFullscreen";
 import { PENDAPATAN_FIELDS, POTONGAN_FIELDS, inputClass, parseCurrencyInput, formatInputCurrency, type PayrollRow, type AbsenBreakdownItem, type LemburBreakdownItem } from "./constants";
 import { exportPayrollRecapPdf, exportPayrollRecapXlsx, exportPayrollSlipPdf, getPayrollEmployeeSnapshot } from "./payroll-export";
 import { calculateBackupLiburByEmployee, getBackupLiburPayrollValues, type BackupLiburPoint } from "./backup-libur";
+import { calculateMaintenanceBackup, type MaintenanceSource } from "../overtime/backup-libur";
 import { filterPayrollPoints } from "./payroll-points";
 import {
   GAPOK_PRORATA_DIVISOR,
@@ -98,7 +99,7 @@ async function fetchAllRanges<T>(
 async function fetchBackupLiburSettings(): Promise<DbBackupLiburSetting> {
   const { data, error } = await supabase
     .from("backup_libur_settings")
-    .select("id, delivery_status_id, driver_amount, helper_amount, created_at, updated_at")
+    .select("id, delivery_status_id, driver_amount, helper_amount, maintenance_amount, created_at, updated_at")
     .eq("id", 1)
     .single();
   if (error || !data) throw new Error(error?.message || "Pengaturan Backup Libur belum tersedia.");
@@ -446,7 +447,7 @@ export default function PayrollPage() {
       const employeeIds = worksheetRows.map((p) => p.employee_id);
       const refreshedAt = new Date().toISOString();
       const totalDays = countDaysInRange(targetPeriod.start, targetPeriod.end);
-      const [backupLiburSettings, empData, dpData, attData, lemburData] = await Promise.all([
+      const [backupLiburSettings, empData, dpData, attData, lemburData, maintenanceData] = await Promise.all([
         fetchBackupLiburSettings(),
         fetchAllRanges<{ id: string; gaji_pokok: number | null; status: string; tanggal_bergabung: string | null; tanggal_keluar: string | null; non_active_periods: NonActivePeriod[] | null }>((from, to) =>
           supabase.from("pegawai").select("id, gaji_pokok, status, tanggal_bergabung, tanggal_keluar, non_active_periods").in("id", employeeIds).order("id", { ascending: true }).range(from, to)
@@ -459,6 +460,9 @@ export default function PayrollPage() {
         ),
         fetchAllRanges<{ employee_id: string; total_lembur: number | null; tanggal: string }>((from, to) =>
           supabase.from("overtime_requests").select("employee_id, total_lembur, tanggal").eq("status", "Disetujui").gte("tanggal", targetPeriod.start).lte("tanggal", targetPeriod.end).in("employee_id", employeeIds).order("id", { ascending: true }).range(from, to)
+        ),
+        fetchAllRanges<MaintenanceSource>((from, to) =>
+          supabase.from("backup_libur_requests").select("employee_id, tanggal, status, nominal").eq("status", "Disetujui").gte("tanggal", targetPeriod.start).lte("tanggal", targetPeriod.end).in("employee_id", employeeIds).order("id", { ascending: true }).range(from, to)
         ),
       ]);
 
@@ -481,6 +485,7 @@ export default function PayrollPage() {
         titikTotals.set(d.employee_id, (titikTotals.get(d.employee_id) || 0) + (d.total || 0));
       });
       const backupLiburByEmployee = calculateBackupLiburByEmployee(activeDpData, backupLiburSettings);
+      const maintenanceByEmployee = calculateMaintenanceBackup(maintenanceData.filter((r) => isActiveFor(r.employee_id, r.tanggal)));
       const absenTotals = new Map<string, number>();
       attData.forEach((d) => {
         if (!d.employee_id || !d.tanggal || !isActiveFor(d.employee_id, d.tanggal)) return;
@@ -534,10 +539,13 @@ export default function PayrollPage() {
         const sourceLembur = lemburTotals.get(row.employee_id) || 0;
         const sourcePotonganAbsen = absenTotals.get(row.employee_id) || 0;
         const backupLibur = getBackupLiburPayrollValues(backupLiburByEmployee, row.employee_id, backupLiburSettings);
+        const maintenance = maintenanceByEmployee.get(row.employee_id) || { days: 0, total: 0 };
         const payload: Record<string, number | string | boolean | null> = {
           gaji_pokok: prorata.amount,
           pendapatan_titik: sourceTitik,
-          tambahan_backup_libur: backupLibur.tambahan_backup_libur,
+          tambahan_backup_libur: backupLibur.tambahan_backup_libur + maintenance.total,
+          backup_libur_maintenance_days: maintenance.days,
+          backup_libur_maintenance_total: maintenance.total,
           backup_libur_driver_days: backupLibur.backup_libur_driver_days,
           backup_libur_helper_days: backupLibur.backup_libur_helper_days,
           backup_libur_driver_rate: backupLibur.backup_libur_driver_rate,
@@ -567,6 +575,8 @@ export default function PayrollPage() {
           (row.gaji_pokok ?? 0) !== payload.gaji_pokok ||
           (row.pendapatan_titik ?? 0) !== payload.pendapatan_titik ||
           (row.tambahan_backup_libur ?? 0) !== payload.tambahan_backup_libur ||
+          (row.backup_libur_maintenance_days ?? 0) !== payload.backup_libur_maintenance_days ||
+          (row.backup_libur_maintenance_total ?? 0) !== payload.backup_libur_maintenance_total ||
           (row.backup_libur_driver_days ?? 0) !== payload.backup_libur_driver_days ||
           (row.backup_libur_helper_days ?? 0) !== payload.backup_libur_helper_days ||
           (row.backup_libur_driver_rate ?? 0) !== payload.backup_libur_driver_rate ||
@@ -2014,7 +2024,7 @@ const wsSaveTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new M
 
       // 3. Fetch delivery points, attendance, lembur dalam periode (dengan tanggal untuk filter aktif).
       const totalDays = countDaysInRange(genPeriod.start, genPeriod.end);
-      const [backupLiburSettings, dpData] = await Promise.all([
+      const [backupLiburSettings, dpData, maintenanceData] = await Promise.all([
         fetchBackupLiburSettings(),
         fetchAllRanges<BackupLiburPoint & { total: number }>((from, to) =>
           supabase
@@ -2025,6 +2035,9 @@ const wsSaveTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new M
             .in("employee_id", typedEmps.map((e) => e.id))
             .order("id", { ascending: true })
             .range(from, to)
+        ),
+        fetchAllRanges<MaintenanceSource>((from, to) =>
+          supabase.from("backup_libur_requests").select("employee_id, tanggal, status, nominal").eq("status", "Disetujui").gte("tanggal", genPeriod.start).lte("tanggal", genPeriod.end).in("employee_id", typedEmps.map((e) => e.id)).order("id", { ascending: true }).range(from, to)
         ),
       ]);
       const empMap = new Map(typedEmps.map((e) => [e.id, e]));
@@ -2041,6 +2054,7 @@ const wsSaveTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new M
       });
       const backupLiburByEmployee = calculateBackupLiburByEmployee(activeDpData, backupLiburSettings);
 
+      const maintenanceByEmployee = calculateMaintenanceBackup(maintenanceData.filter((r) => isActiveFor(r.employee_id, r.tanggal)));
       const attData = await fetchAllRanges<{ employee_id: string; denda: number; tanggal: string; status: string }>((from, to) =>
         supabase
           .from("attendance_records")
@@ -2086,6 +2100,8 @@ const wsSaveTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new M
         const sourceTitik = dpTotals.get(e.id) || 0;
         const sourceLembur = lemburTotals.get(e.id) || 0;
         const totalPotongan = dendaTotals.get(e.id) || 0;
+        const backupLibur = getBackupLiburPayrollValues(backupLiburByEmployee, e.id, backupLiburSettings);
+        const maintenance = maintenanceByEmployee.get(e.id) || { days: 0, total: 0 };
 
         return [{
           employee_id: e.id,
@@ -2094,7 +2110,10 @@ const wsSaveTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new M
           periode_selesai: genPeriod.end,
           gaji_pokok: prorata.amount,
           pendapatan_titik: sourceTitik,
-          ...getBackupLiburPayrollValues(backupLiburByEmployee, e.id, backupLiburSettings),
+          ...backupLibur,
+          tambahan_backup_libur: backupLibur.tambahan_backup_libur + maintenance.total,
+          backup_libur_maintenance_days: maintenance.days,
+          backup_libur_maintenance_total: maintenance.total,
           extra_job: 0,
           uang_makan: 0,
           insentif: 0,

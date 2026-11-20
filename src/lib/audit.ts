@@ -33,6 +33,7 @@ export type AuditEntityType =
   | "attendance_records"
   | "leave_requests"
   | "overtime_requests"
+  | "backup_libur_requests"
   | "recruitments"
   | "payrolls"
   | "delivery_points"
@@ -227,6 +228,7 @@ export function entityLabel(entityType: string): string {
     attendance_records: "Absensi",
     leave_requests: "Cuti & Izin",
     overtime_requests: "Lembur",
+    backup_libur_requests: "Backup Libur Maintenance",
     recruitments: "Rekrutmen",
     payrolls: "Penggajian",
     delivery_points: "Rekap Titik",

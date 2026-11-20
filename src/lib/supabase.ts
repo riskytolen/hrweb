@@ -171,12 +171,14 @@ export interface DbPayroll {
   // Pendapatan
   gaji_pokok: number;
   pendapatan_titik: number;
-  /** Tambahan otomatis dari Rekap Titik berstatus Backup Libur. */
+  /** Tambahan Rekap Titik dan pengajuan Backup Libur Maintenance yang disetujui. */
   tambahan_backup_libur: number;
   backup_libur_driver_days: number;
   backup_libur_helper_days: number;
   backup_libur_driver_rate: number;
   backup_libur_helper_rate: number;
+  backup_libur_maintenance_days: number;
+  backup_libur_maintenance_total: number;
   extra_job: number;
   extra_job_keterangan: string | null;
   uang_makan: number;
@@ -255,9 +257,25 @@ export interface DbBackupLiburSetting {
   delivery_status_id: number;
   driver_amount: number;
   helper_amount: number;
+  maintenance_amount: number;
   created_at: string;
   updated_at: string;
   delivery_statuses?: DbDeliveryStatus;
+}
+
+export interface DbBackupLiburRequest {
+  id: number;
+  employee_id: string;
+  tanggal: string;
+  alasan: string | null;
+  status: "Menunggu" | "Disetujui" | "Ditolak";
+  nominal: number;
+  catatan_approval: string | null;
+  approved_at: string | null;
+  approved_by_user_id: string | null;
+  approved_by_nama: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface DbGapokSetting {

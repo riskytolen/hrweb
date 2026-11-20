@@ -17,6 +17,7 @@ import { supabase, type DbOvertimeRequest } from "@/lib/supabase";
 import { logAudit, getCurrentApprover } from "@/lib/audit";
 import { useAuth } from "@/components/AuthProvider";
 import RouteGuard from "@/components/RouteGuard";
+import BackupLiburTab from "./BackupLiburTab";
 
 type EmployeeLite = { id: string; nama: string; jabatan_id: number | null };
 type DivisionScheduleLite = { division_id: number; overtime_rate_per_hour: number };
@@ -50,6 +51,7 @@ function formatJam(t: string): string {
 }
 
 export default function OvertimePage() {
+  const [activeTab, setActiveTab] = useState<"lembur" | "backup">("lembur");
   const { getPermissionLevel } = useAuth();
   const permLevel = getPermissionLevel("overtime");
   const canInput = permLevel === "input" || permLevel === "edit";
@@ -306,7 +308,14 @@ export default function OvertimePage() {
     <RouteGuard permission="overtime">
       <div className="space-y-6 animate-fade-in">
         <PageHeader title="Lembur" description="Kelola pengajuan lembur pegawai" icon={Clock}
-          actions={canInput ? <Button icon={Plus} size="sm" onClick={openAdd}>Tambah Pengajuan</Button> : undefined} />
+          actions={canInput && activeTab === "lembur" ? <Button icon={Plus} size="sm" onClick={openAdd}>Tambah Pengajuan</Button> : undefined} />
+        <div className="flex gap-2 border-b border-border" role="tablist" aria-label="Jenis pengajuan">
+          {([['lembur', 'Lembur'], ['backup', 'Backup Libur']] as const).map(([key, label]) => (
+            <button key={key} role="tab" aria-selected={activeTab === key} onClick={() => setActiveTab(key)}
+              className={cn("px-4 py-3 text-sm font-semibold border-b-2", activeTab === key ? "border-primary text-primary" : "border-transparent text-muted-foreground")}>{label}</button>
+          ))}
+        </div>
+        {activeTab === "backup" ? <BackupLiburTab /> : <>
 
         {/* Toast */}
         {toast.show && (
@@ -627,6 +636,7 @@ export default function OvertimePage() {
             </div>
           </Portal>
         )}
+        </>}
       </div>
     </RouteGuard>
   );

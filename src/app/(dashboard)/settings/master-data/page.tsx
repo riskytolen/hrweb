@@ -211,7 +211,7 @@ export default function MasterDataPage() {
   const [dStatusForm, setDStatusForm] = useState({ nama: "", kode: "", color: "#6b7280", status: "Aktif" });
   const [backupLiburSetting, setBackupLiburSetting] = useState<DbBackupLiburSetting | null>(null);
   const [showBackupLiburForm, setShowBackupLiburForm] = useState(false);
-  const [backupLiburForm, setBackupLiburForm] = useState({ driver_amount: "65000", helper_amount: "45000" });
+  const [backupLiburForm, setBackupLiburForm] = useState({ driver_amount: "65000", helper_amount: "45000", maintenance_amount: "65000" });
   const [gapokSetting, setGapokSetting] = useState<DbGapokSetting | null>(null);
   const [showGapokForm, setShowGapokForm] = useState(false);
   const [gapokForm, setGapokForm] = useState({ driver_default_amount: "2000000", helper_default_amount: "1000000", increment_amount: "250000", interval_years: "2.5", notification_days: "90", driver_jabatan_id: "", helper_jabatan_id: "" });
@@ -1127,6 +1127,7 @@ export default function MasterDataPage() {
     setBackupLiburForm({
       driver_amount: String(backupLiburSetting.driver_amount),
       helper_amount: String(backupLiburSetting.helper_amount),
+      maintenance_amount: String(backupLiburSetting.maintenance_amount),
     });
     setShowBackupLiburForm(true);
   };
@@ -1136,6 +1137,7 @@ export default function MasterDataPage() {
     const payload = {
       driver_amount: parseCurrencyInput(backupLiburForm.driver_amount),
       helper_amount: parseCurrencyInput(backupLiburForm.helper_amount),
+      maintenance_amount: parseCurrencyInput(backupLiburForm.maintenance_amount),
     };
     const { data, error } = await supabase
       .from("backup_libur_settings")
@@ -1158,6 +1160,7 @@ export default function MasterDataPage() {
       oldData: {
         driver_amount: backupLiburSetting.driver_amount,
         helper_amount: backupLiburSetting.helper_amount,
+        maintenance_amount: backupLiburSetting.maintenance_amount,
         delivery_status_id: backupLiburSetting.delivery_status_id,
       },
       newData: payload,
@@ -1165,7 +1168,7 @@ export default function MasterDataPage() {
 
     setBackupLiburSetting(data as DbBackupLiburSetting);
     setShowBackupLiburForm(false);
-    showSuccess("Backup Libur Diperbarui", `Driver ${formatCurrency(payload.driver_amount)}, Helper ${formatCurrency(payload.helper_amount)}.`);
+    showSuccess("Backup Libur Diperbarui", `Driver ${formatCurrency(payload.driver_amount)}, Helper ${formatCurrency(payload.helper_amount)}, Maintenance ${formatCurrency(payload.maintenance_amount)}.`);
   };
 
   // ─── Gapok Settings Handlers ───
@@ -2106,7 +2109,7 @@ export default function MasterDataPage() {
             <div className="px-5 py-3 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">Insentif Backup Libur</h3>
-                <p className="text-[10px] text-muted-foreground mt-0.5">Tambahan payroll dari Rekap Titik berstatus Backup Libur, dihitung sekali per pegawai, tanggal, dan role.</p>
+                <p className="text-[10px] text-muted-foreground mt-0.5">Tarif Backup Libur Driver/Helper dari Rekap Titik dan kelompok Maintenance dari HRM → Lembur.</p>
               </div>
               {canEdit && <Button variant="outline" size="sm" icon={Pencil} onClick={handleOpenEditBackupLiburSettings}>Edit Nominal</Button>}
             </div>
@@ -2136,24 +2139,25 @@ export default function MasterDataPage() {
                     {[
                       { label: "Driver", amount: backupLiburSetting.driver_amount, tone: "text-blue-700 bg-blue-50 dark:text-blue-300 dark:bg-blue-500/10" },
                       { label: "Helper", amount: backupLiburSetting.helper_amount, tone: "text-orange-700 bg-orange-50 dark:text-orange-300 dark:bg-orange-500/10" },
+                      { label: "Maintenance", amount: backupLiburSetting.maintenance_amount, tone: "text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-500/10" },
                     ].map((item) => (
                       <div key={item.label} className="rounded-2xl border border-border p-4 bg-muted/20">
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <p className="text-sm font-bold text-foreground">{item.label}</p>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">Nominal per hari-role Backup Libur.</p>
+                            <p className="text-[10px] text-muted-foreground mt-0.5">{item.label === "Maintenance" ? "Maintenance, Koordinator Maintenance, dan Maintenance Sipil." : "Nominal per hari-role Backup Libur."}</p>
                           </div>
                           <CircleDollarSign className="w-4 h-4 text-primary" />
                         </div>
                         <div className={cn("mt-4 rounded-xl px-3 py-2 inline-block", item.tone)}>
                           <p className="text-lg font-bold tabular-nums">{formatCurrency(item.amount)}</p>
-                          <p className="text-[10px]">per pegawai/tanggal/role</p>
+                          <p className="text-[10px]">{item.label === "Maintenance" ? "per pegawai/tanggal disetujui" : "per pegawai/tanggal/role"}</p>
                         </div>
                       </div>
                     ))}
                   </div>
                   <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
-                    Perubahan nominal berlaku untuk Worksheet yang dihitung atau di-refresh setelah perubahan. Slip Draft dan Final tidak berubah otomatis.
+                    Tarif Driver/Helper berlaku saat hitung atau refresh Worksheet. Tarif Maintenance disimpan saat pengajuan disetujui; perubahan tarif berlaku untuk persetujuan berikutnya. Slip Draft dan Final tidak berubah otomatis.
                   </div>
                 </>
               ) : (
@@ -2730,7 +2734,13 @@ export default function MasterDataPage() {
                 </div>
               </div>
               <div className="rounded-xl border border-border bg-muted/20 px-3 py-2.5 text-[10px] text-muted-foreground">
-                Dihitung sekali per pegawai, tanggal, dan role pada Rekap Titik yang memakai status {backupLiburSetting?.delivery_statuses?.nama || "Backup Libur"}.
+                Driver/Helper dihitung dari Rekap Titik. Maintenance dihitung sekali per pegawai/tanggal dari pengajuan Disetujui pada HRM → Lembur → Backup Libur.
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-foreground mb-1.5 block">Nominal Maintenance (Rp/hari)</label>
+                <input type="text" inputMode="numeric" value={formatCurrencyInput(backupLiburForm.maintenance_amount)}
+                  onChange={(e) => setBackupLiburForm({ ...backupLiburForm, maintenance_amount: String(parseCurrencyInput(e.target.value)) })}
+                  className={cn(inputClass, "text-right tabular-nums")} placeholder="65.000" />
               </div>
             </div>
             <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-border bg-muted/20">
