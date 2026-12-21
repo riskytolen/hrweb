@@ -1,8 +1,8 @@
 import { cn } from "@/lib/utils";
 import { type LucideIcon } from "lucide-react";
 
-interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: "primary" | "secondary" | "outline" | "ghost" | "danger";
+interface ButtonProps extends React.ComponentPropsWithRef<"button"> {
+  variant?: "primary" | "secondary" | "outline" | "ghost" | "danger" | "success";
   size?: "sm" | "md" | "lg";
   icon?: LucideIcon;
   iconPosition?: "left" | "right";
@@ -16,6 +16,8 @@ const variantStyles = {
     "border border-border bg-card text-foreground hover:bg-muted hover:border-primary/30",
   ghost: "text-muted-foreground hover:bg-muted hover:text-foreground",
   danger: "bg-danger text-white hover:bg-danger/90 shadow-sm shadow-danger/25",
+  success:
+    "bg-gradient-to-r from-emerald-500 to-teal-600 text-white hover:from-emerald-600 hover:to-teal-700 shadow-md shadow-emerald-500/25",
 };
 
 const sizeStyles = {

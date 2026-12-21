@@ -28,6 +28,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
 import DatePicker from "@/components/ui/DatePicker";
 import MonthPicker from "@/components/ui/MonthPicker";
+import NoticeModal from "@/components/ui/NoticeModal";
 import Select from "@/components/ui/Select";
 import RouteGuard from "@/components/RouteGuard";
 import { useAuth } from "@/components/AuthProvider";
@@ -183,6 +184,11 @@ interface OpenedZip {
   files: Map<string, Uint8Array>;
 }
 
+interface BackupNotice {
+  title: string;
+  message: string;
+}
+
 const JOB_STATUS_LABEL: Record<JobSummary["status"], string> = {
   ready: "Menunggu verifikasi",
   verified: "Terverifikasi — siap dihapus",
@@ -310,7 +316,8 @@ function ArsipEpodContent() {
   const [loadingMonth, setLoadingMonth] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<BackupNotice | null>(null);
+  const closeNotice = useCallback(() => setNotice(null), []);
   const [zipProgress, setZipProgress] = useState<{
     jobId: string;
     partNo: number;
@@ -380,9 +387,10 @@ function ArsipEpodContent() {
       if (data.job) {
         replaceJob(data.job);
         setSelectedJobId(data.job.id);
-        setNotice(
-          `Backup dibuat: ${data.job.parts.length} bagian ZIP (${formatBytes(data.job.stats.totalBytes)}). Unduh tiap bagian lalu verifikasi ZIP yang tersimpan.`,
-        );
+        setNotice({
+          title: "Backup berhasil dibuat",
+          message: `${data.job.parts.length} bagian ZIP (${formatBytes(data.job.stats.totalBytes)}) berhasil dibuat. Unduh tiap bagian, lalu verifikasi ZIP yang tersimpan agar file online dapat dihapus.`,
+        });
       }
       await loadMonth(month);
       if (data.job) setSelectedJobId(data.job.id);
@@ -503,9 +511,10 @@ function ArsipEpodContent() {
       new Uint8Array(zipBuffer).set(built.bytes);
       const blob = new Blob([zipBuffer], { type: "application/zip" });
       downloadBlob(blob, data.part.filename);
-      setNotice(
-        `ZIP ${data.part.filename} (${formatBytes(blob.size)}) diunduh. Simpan file tersebut, lalu gunakan tombol Verifikasi ZIP untuk memilih file yang sudah tersimpan.`,
-      );
+      setNotice({
+        title: "ZIP berhasil diunduh",
+        message: `File ${data.part.filename} (${formatBytes(blob.size)}) telah diunduh. Simpan file tersebut, lalu gunakan tombol Verifikasi ZIP untuk memilih file yang sudah tersimpan.`,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal membuat ZIP backup.");
     } finally {
@@ -578,11 +587,18 @@ function ArsipEpodContent() {
       });
       const data = await parseResponse<{ job: JobSummary }>(response);
       if (data.job) replaceJob(data.job);
-      setNotice(
-        data.job?.status === "verified"
-          ? "Semua bagian ZIP terverifikasi. File online kini dapat dihapus dari tombol Hapus File Online."
-          : `Bagian ${part.partNo} terverifikasi.`,
-      );
+      const allVerified = data.job?.status === "verified";
+      const remainingParts = data.job
+        ? data.job.parts.filter((entry) => entry.status !== "verified").length
+        : 0;
+      setNotice({
+        title: allVerified ? "Semua bagian terverifikasi" : "Verifikasi ZIP berhasil",
+        message: allVerified
+          ? "Seluruh bagian ZIP cocok dengan manifest. File online kini dapat dihapus dari tombol Hapus File Online."
+          : remainingParts > 0
+            ? `Bagian ${part.partNo} terverifikasi. Masih ada ${remainingParts} bagian lain yang perlu diverifikasi.`
+            : `Bagian ${part.partNo} terverifikasi dan cocok dengan manifest.`,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memverifikasi ZIP.");
     } finally {
@@ -618,7 +634,10 @@ function ArsipEpodContent() {
           remainingBytes: data.remainingBytes,
         });
         if (data.remaining === 0) {
-          setNotice(`Penghapusan selesai. ${deletedTotal} file bukti dihapus dari Supabase Storage.`);
+          setNotice({
+            title: "Penghapusan selesai",
+            message: `${deletedTotal} file bukti telah dihapus dari Supabase Storage. Metadata pengiriman tetap tersimpan, dan foto dapat dibuka dari ZIP lokal.`,
+          });
           break;
         }
         if (data.deleted === 0) {
@@ -681,13 +700,6 @@ function ArsipEpodContent() {
           <span className="break-words">{error}</span>
         </div>
       )}
-      {notice && (
-        <div className="mb-4 flex items-start gap-2 rounded-xl border border-success/30 bg-success-light px-4 py-3 text-xs text-success">
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-          <span className="break-words">{notice}</span>
-        </div>
-      )}
-
       {activeTab === "backup" ? (
         !isSuperAdmin ? (
           <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
@@ -717,6 +729,14 @@ function ArsipEpodContent() {
         )
       ) : (
         <SearchTab />
+      )}
+
+      {notice && (
+        <NoticeModal
+          title={notice.title}
+          message={notice.message}
+          onClose={closeNotice}
+        />
       )}
     </div>
   );
