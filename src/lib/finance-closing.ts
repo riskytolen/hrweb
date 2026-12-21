@@ -185,6 +185,26 @@ export function prevMonthStart(periodStart: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
 }
 
+/**
+ * Bulan berikutnya yang harus ditutup: bulan paling awal sejak awal pembukuan
+ * yang status terakhirnya belum `close` (belum ada event atau masih `reopen`).
+ * Urutan selalu kronologis sehingga reopen berantai tetap bisa ditutup ulang
+ * mulai dari bulan tertua.
+ */
+export function expectedCloseMonth(
+  statuses: Pick<DbFinanceMonthStatus, "period_start" | "state">[],
+  booksStart: string,
+): string {
+  const stateByPeriod = new Map(
+    statuses.map((s) => [monthStartOf(s.period_start), s.state] as const),
+  );
+  let cursor = monthStartOf(booksStart);
+  while (stateByPeriod.get(cursor) === "close") {
+    cursor = nextMonthStart(cursor);
+  }
+  return cursor;
+}
+
 /** True bila period_start adalah tanggal 1 awal bulan yang valid. */
 export function isValidPeriodStart(periodStart: string): boolean {
   if (!/^\d{4}-\d{2}-01$/.test(periodStart)) return false;

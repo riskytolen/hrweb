@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeClosingPreview,
+  expectedCloseMonth,
   isMonthEnded,
   monthEndOf,
   monthStartOf,
@@ -23,6 +24,59 @@ describe("finance closing helpers", () => {
     expect(isMonthEnded("2026-09-01", "2026-10-01")).toBe(true);
     expect(isMonthEnded("2026-09-01", "2026-09-30")).toBe(false);
     expect(isMonthEnded("2026-10-01", "2026-10-13")).toBe(false);
+  });
+
+  it("urutan closing selalu memilih bulan belum closed paling awal", () => {
+    const status = (period_start: string, state: "close" | "reopen") => ({ period_start, state });
+
+    expect(expectedCloseMonth([], "2026-09-01")).toBe("2026-09-01");
+    expect(expectedCloseMonth([status("2026-09-01", "close")], "2026-09-01")).toBe("2026-10-01");
+    expect(
+      expectedCloseMonth(
+        [
+          status("2026-09-01", "close"),
+          status("2026-10-01", "close"),
+          status("2026-11-01", "close"),
+        ],
+        "2026-09-01",
+      ),
+    ).toBe("2026-12-01");
+
+    // Reopen berantai (Sep & Okt sama-sama reopen): tutup ulang dari September.
+    expect(
+      expectedCloseMonth(
+        [status("2026-09-01", "reopen"), status("2026-10-01", "reopen")],
+        "2026-09-01",
+      ),
+    ).toBe("2026-09-01");
+    expect(
+      expectedCloseMonth(
+        [
+          status("2026-09-01", "close"),
+          status("2026-10-01", "reopen"),
+          status("2026-11-01", "reopen"),
+        ],
+        "2026-09-01",
+      ),
+    ).toBe("2026-10-01");
+    expect(
+      expectedCloseMonth(
+        [
+          status("2026-09-01", "close"),
+          status("2026-10-01", "close"),
+          status("2026-11-01", "reopen"),
+        ],
+        "2026-09-01",
+      ),
+    ).toBe("2026-11-01");
+
+    // Bulan bolong tetap ditunggu sebelum bulan closed setelahnya.
+    expect(
+      expectedCloseMonth(
+        [status("2026-09-01", "close"), status("2026-11-01", "close")],
+        "2026-09-01",
+      ),
+    ).toBe("2026-10-01");
   });
 
   it("invoice September dibayar Oktober: kas masuk Oktober, piutang September tetap", () => {

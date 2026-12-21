@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   Lock, LockOpen, ChevronLeft, ChevronRight, History, Eye, FileDown,
   Wallet, TrendingUp, TrendingDown, PiggyBank, AlertTriangle, X, CheckCircle2,
@@ -18,12 +18,12 @@ import { downloadCsv, monthLabel } from "@/lib/finance";
 import {
   FINANCE_BOOKS_START_MONTH,
   computeClosingPreview,
+  expectedCloseMonth,
   fetchMonthEvents,
   fetchMonthStatuses,
   isMonthEnded,
   monthEndOf,
   monthStartOf,
-  nextMonthStart,
   parseFinanceDbError,
   prevMonthStart,
   type DbFinanceMonthEvent,
@@ -41,8 +41,10 @@ export default function FinanceTutupBukuPage() {
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [viewMonth, setViewMonth] = useState(now.getMonth());
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [working, setWorking] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const didInitViewRef = useRef(false);
 
   const [settings, setSettings] = useState<DbFinanceCompanySettings | null>(null);
   const [invoices, setInvoices] = useState<{ id: number; invoice_no: string; invoice_date: string; due_date: string | null; total_amount: number; subtotal: number | null; ppn_amount: number | null; pph_amount: number | null; clientName: string | null }[]>([]);
@@ -68,6 +70,7 @@ export default function FinanceTutupBukuPage() {
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const PAGE = 1000;
       async function fetchPaged(table: string, select: string) {
@@ -93,8 +96,8 @@ export default function FinanceTutupBukuPage() {
         fetchPaged("finance_invoice_payments", "invoice_id, payment_date, amount"),
         fetchPaged("finance_expenses", "expense_date, amount"),
         fetchPaged("finance_cash_adjustments", "adjustment_date, type, amount"),
-        fetchMonthStatuses(rpcClient).catch(() => [] as DbFinanceMonthStatus[]),
-        fetchMonthEvents(rpcClient).catch(() => [] as DbFinanceMonthEvent[]),
+        fetchMonthStatuses(rpcClient),
+        fetchMonthEvents(rpcClient),
       ]);
       const sData = (settingsRes as { data: DbFinanceCompanySettings | null }).data;
       if (sData) setSettings(sData);
@@ -133,8 +136,19 @@ export default function FinanceTutupBukuPage() {
       );
       setStatuses(st);
       setEvents(ev);
+      // Tampilan awal diarahkan ke bulan yang perlu ditutup berikutnya agar
+      // tombol Tutup Bulan langsung terlihat (mis. setelah reopen berantai).
+      if (!didInitViewRef.current) {
+        didInitViewRef.current = true;
+        const firstExpected = expectedCloseMonth(st, sData?.books_start_month || FINANCE_BOOKS_START_MONTH);
+        const [firstYear, firstMonth] = firstExpected.split("-").map(Number);
+        setViewYear(firstYear);
+        setViewMonth(firstMonth - 1);
+      }
     } catch (err) {
-      addToast("error", err instanceof Error ? err.message : "Gagal memuat data tutup buku.");
+      const msg = err instanceof Error ? err.message : "Gagal memuat data tutup buku.";
+      setLoadError(msg);
+      addToast("error", msg);
     } finally {
       setLoading(false);
     }
@@ -184,13 +198,10 @@ export default function FinanceTutupBukuPage() {
     });
   }, [periodStart, booksStart, prevStatus, invoices, payments, expenses, adjustments, initialBalance]);
 
-  const expectedNext = useMemo(() => {
-    if (statuses.length === 0) return monthStartOf(booksStart);
-    const sorted = [...statuses].sort((a, b) => (a.period_start < b.period_start ? -1 : 1));
-    const latest = sorted[sorted.length - 1];
-    if (latest.state === "reopen") return latest.period_start;
-    return nextMonthStart(latest.period_start);
-  }, [statuses, booksStart]);
+  const expectedNext = useMemo(
+    () => expectedCloseMonth(statuses, booksStart),
+    [statuses, booksStart],
+  );
 
   const latestClosed = useMemo(() => {
     const closed = statuses.filter((s) => s.state === "close").sort((a, b) => (a.period_start < b.period_start ? -1 : 1));
@@ -200,19 +211,21 @@ export default function FinanceTutupBukuPage() {
   const ended = isMonthEnded(periodStart, todayStr);
   const isFirstMonth = periodStart === monthStartOf(booksStart);
   const prevClosed = isFirstMonth || (prevStatus?.state === "close");
-  const canClosePeriod = canClose && state !== "closed" && ended && periodStart === expectedNext && prevClosed;
-  const closeBlockedReason = !canClose
-    ? "Butuh hak Finance penuh untuk tutup buku."
-    : state === "closed"
-      ? "Bulan ini sudah ditutup."
-      : !ended
-        ? `Bulan belum berakhir (berakhir ${periodEnd}).`
-        : periodStart !== expectedNext
-          ? `Tutup bulan ${expectedNext.slice(0, 7)} terlebih dulu agar berurutan.`
-          : !prevClosed
-            ? "Bulan sebelumnya belum ditutup."
-            : "";
-  const canReopenPeriod = isSuperAdmin && state === "closed" && latestClosed === periodStart;
+  const canClosePeriod = !loadError && canClose && state !== "closed" && ended && periodStart === expectedNext && prevClosed;
+  const closeBlockedReason = loadError
+    ? `Status closing gagal dimuat: ${loadError}`
+    : !canClose
+      ? "Butuh hak Finance penuh untuk tutup buku."
+      : state === "closed"
+        ? "Bulan ini sudah ditutup."
+        : !ended
+          ? `Bulan belum berakhir (berakhir ${periodEnd}).`
+          : periodStart !== expectedNext
+            ? `Tutup bulan ${expectedNext.slice(0, 7)} terlebih dulu agar berurutan.`
+            : !prevClosed
+              ? "Bulan sebelumnya belum ditutup."
+              : "";
+  const canReopenPeriod = !loadError && isSuperAdmin && state === "closed" && latestClosed === periodStart;
 
   const periodEvents = useMemo(
     () => events.filter((e) => e.period_start === periodStart).sort((a, b) => a.event_seq - b.event_seq),
@@ -230,6 +243,12 @@ export default function FinanceTutupBukuPage() {
     if (m > 11) { m = 0; y += 1; }
     setViewMonth(m);
     setViewYear(y);
+  };
+
+  const jumpToPeriod = (period: string) => {
+    const [y, m] = period.split("-").map(Number);
+    setViewYear(y);
+    setViewMonth(m - 1);
   };
 
   const doClose = async () => {
@@ -361,8 +380,17 @@ export default function FinanceTutupBukuPage() {
           <button onClick={() => shiftMonth(1)} className="p-2 rounded-lg border border-border hover:bg-muted text-muted-foreground"><ChevronRight className="w-4 h-4" /></button>
         </div>
         <p className="text-xs text-muted-foreground">
-          Periode {periodStart} – {periodEnd} • Bulan awal pembukuan {booksStart} • Berikutnya: {expectedNext.slice(0, 7)}
+          Periode {periodStart} – {periodEnd} • Bulan awal pembukuan {booksStart} • Berikutnya: {loading ? "…" : expectedNext.slice(0, 7)}
         </p>
+        {!loading && !loadError && expectedNext !== periodStart && (
+          <button
+            onClick={() => jumpToPeriod(expectedNext)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-border hover:bg-muted text-foreground"
+          >
+            Ke {monthLabel(Number(expectedNext.slice(0, 4)), Number(expectedNext.slice(5, 7)) - 1)}
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
       {loading ? (
