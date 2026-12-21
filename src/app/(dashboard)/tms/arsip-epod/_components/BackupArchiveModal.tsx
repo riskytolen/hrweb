@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import { AlertTriangle, Archive, ArrowLeft, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Archive, ArrowLeft, RefreshCw } from "lucide-react";
 import Modal from "@/components/ui/Modal";
+import ModalHeader from "@/components/ui/ModalHeader";
+import ModalBody from "@/components/ui/ModalBody";
 import Button from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { formatDateRangeId } from "@/lib/tms-epod-archive-shared";
@@ -74,10 +76,11 @@ export default function BackupArchiveModal({
     <Modal onClose={onClose} labelledBy={titleId} panelClassName="h-[min(88dvh,780px)] max-w-3xl border-border">
       <div className="h-1.5 shrink-0 bg-gradient-to-r from-primary via-blue-500 to-sky-400" />
 
-      <header className="relative shrink-0 overflow-hidden border-b border-border/70 bg-card px-5 pb-4 pt-4 sm:px-6">
-        <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-primary/8 blur-2xl" />
-        <div className="relative flex items-start gap-3">
-          {isDetail ? (
+      <ModalHeader
+        titleId={titleId}
+        titleRef={titleRef}
+        leading={
+          isDetail ? (
             <button
               type="button"
               onClick={onBackToHistory}
@@ -92,76 +95,57 @@ export default function BackupArchiveModal({
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <Archive className="h-5 w-5" />
             </span>
-          )}
-
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-primary">
-                {isDetail ? "Detail Backup" : "Riwayat Backup"}
-              </p>
-              {isDetail && job && (
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-[10px] font-bold",
-                    jobStatusBadgeClass(job.status),
-                  )}
-                >
-                  {JOB_STATUS_LABEL[job.status]}
-                </span>
+          )
+        }
+        eyebrow={isDetail ? "Detail Backup" : "Riwayat Backup"}
+        badge={
+          isDetail && job ? (
+            <span
+              className={cn(
+                "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                jobStatusBadgeClass(job.status),
               )}
-            </div>
-            <h2
-              ref={titleRef}
-              id={titleId}
-              tabIndex={-1}
-              className="mt-1 text-lg font-bold leading-snug tracking-tight text-foreground outline-none sm:text-xl"
             >
-              {isDetail
-                ? job
-                  ? formatDateRangeId(job.periodStart, job.periodEnd)
-                  : "Backup tidak ditemukan"
-                : formatMonthLabel(month)}
-            </h2>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
-              {isDetail
-                ? job
-                  ? "Kelola bagian ZIP, verifikasi, dan penghapusan file online."
-                  : "Data backup ini tidak tersedia pada daftar bulan terpilih."
-                : "Pilih backup untuk melihat detail dan mengelola ZIP."}
-            </p>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            {!isDetail && (
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={loading || busyKey !== null}
-                aria-label="Muat ulang riwayat"
-                title="Muat ulang riwayat"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
-              >
-                <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
-              </button>
-            )}
+              {JOB_STATUS_LABEL[job.status]}
+            </span>
+          ) : undefined
+        }
+        title={
+          isDetail
+            ? job
+              ? formatDateRangeId(job.periodStart, job.periodEnd)
+              : "Backup tidak ditemukan"
+            : formatMonthLabel(month)
+        }
+        description={
+          isDetail
+            ? job
+              ? "Kelola bagian ZIP, verifikasi, dan penghapusan file online."
+              : "Data backup ini tidak tersedia pada daftar bulan terpilih."
+            : "Pilih backup untuk melihat detail dan mengelola ZIP."
+        }
+        actions={
+          !isDetail ? (
             <button
               type="button"
-              onClick={onClose}
-              aria-label="Tutup modal"
-              className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              onClick={onRefresh}
+              disabled={loading || busyKey !== null}
+              aria-label="Muat ulang riwayat"
+              title="Muat ulang riwayat"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
             >
-              <X className="h-4 w-4" />
+              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             </button>
-          </div>
-        </div>
-      </header>
+          ) : undefined
+        }
+        onClose={onClose}
+      />
 
-      <div
+      <ModalBody
         ref={scrollRef}
         onScroll={(event) => {
           if (view.view === "history") historyScrollRef.current = event.currentTarget.scrollTop;
         }}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5"
       >
         {!isDetail ? (
           <BackupHistoryList
@@ -200,7 +184,7 @@ export default function BackupArchiveModal({
             </div>
           </div>
         )}
-      </div>
+      </ModalBody>
     </Modal>
   );
 }

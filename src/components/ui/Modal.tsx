@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 interface ModalProps {
   children: ReactNode;
   onClose: () => void;
+  onEscape?: () => void;
   labelledBy: string;
   describedBy?: string;
   panelClassName?: string;
@@ -15,13 +16,22 @@ interface ModalProps {
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export default function Modal({ children, onClose, labelledBy, describedBy, panelClassName }: ModalProps) {
+export default function Modal({
+  children,
+  onClose,
+  onEscape,
+  labelledBy,
+  describedBy,
+  panelClassName,
+}: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
+  const onEscapeRef = useRef(onEscape);
 
   useEffect(() => {
     onCloseRef.current = onClose;
-  }, [onClose]);
+    onEscapeRef.current = onEscape;
+  }, [onClose, onEscape]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -33,7 +43,7 @@ export default function Modal({ children, onClose, labelledBy, describedBy, pane
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        onCloseRef.current();
+        (onEscapeRef.current ?? onCloseRef.current)();
         return;
       }
       if (event.key !== "Tab" || !dialogRef.current) return;
