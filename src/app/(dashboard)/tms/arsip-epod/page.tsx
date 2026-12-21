@@ -4,22 +4,31 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Archive,
+  CalendarDays,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
   FileArchive,
   FolderOpen,
+  HardDrive,
   ImageIcon,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Upload,
+  UserRound,
 } from "lucide-react";
 import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
+import DatePicker from "@/components/ui/DatePicker";
+import MonthPicker from "@/components/ui/MonthPicker";
+import Select from "@/components/ui/Select";
 import RouteGuard from "@/components/RouteGuard";
 import { useAuth } from "@/components/AuthProvider";
 import { cn } from "@/lib/utils";
@@ -179,6 +188,39 @@ const JOB_STATUS_LABEL: Record<JobSummary["status"], string> = {
   partially_deleted: "Penghapusan sebagian",
   deleted: "Selesai dihapus",
 };
+
+type DatePreset = "7d" | "30d" | "90d" | "this-month" | "prev-month" | "this-year" | "custom";
+
+const DATE_PRESET_OPTIONS: { value: DatePreset; label: string }[] = [
+  { value: "7d", label: "7 hari terakhir" },
+  { value: "30d", label: "30 hari terakhir" },
+  { value: "90d", label: "90 hari terakhir" },
+  { value: "this-month", label: "Bulan ini" },
+  { value: "prev-month", label: "Bulan lalu" },
+  { value: "this-year", label: "Tahun ini" },
+  { value: "custom", label: "Kustom" },
+];
+
+const ARCHIVE_STATUS_OPTIONS = [
+  { value: "all", label: "Semua status bukti" },
+  { value: "archived", label: "Punya bukti diarsipkan" },
+  { value: "online", label: "Masih ada bukti online" },
+];
+
+function presetDateRange(preset: Exclude<DatePreset, "custom">, today: string): { from: string; to: string } {
+  if (preset === "7d") return { from: addDays(today, -6), to: today };
+  if (preset === "30d") return { from: addDays(today, -29), to: today };
+  if (preset === "90d") return { from: addDays(today, -89), to: today };
+  const [year, month] = today.split("-").map(Number);
+  if (preset === "this-month") return { from: `${today.slice(0, 7)}-01`, to: today };
+  if (preset === "this-year") return { from: `${year}-01-01`, to: today };
+  const prev = new Date(Date.UTC(year, month - 2, 1));
+  const startYear = prev.getUTCFullYear();
+  const startMonth = prev.getUTCMonth() + 1;
+  const monthKey = `${startYear}-${String(startMonth).padStart(2, "0")}`;
+  const lastDay = new Date(Date.UTC(year, month - 1, 0)).getUTCDate();
+  return { from: `${monthKey}-01`, to: `${monthKey}-${String(lastDay).padStart(2, "0")}` };
+}
 
 function formatDateTime(value: string | null | undefined): string {
   if (!value) return "—";
@@ -603,26 +645,30 @@ function ArsipEpodContent() {
         description="Backup ZIP mingguan, verifikasi file lokal, penghapusan foto online, dan pencarian arsip"
         icon={Archive}
         actions={
-          <div className="flex items-center gap-1.5 rounded-xl border border-border p-1">
+          <div className="flex items-center gap-1 rounded-2xl border border-border bg-card p-1 shadow-sm">
             {isSuperAdmin && (
               <button
                 onClick={() => setTab("backup")}
                 className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                  activeTab === "backup" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+                  "inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all",
+                  activeTab === "backup"
+                    ? "bg-primary text-white shadow-sm shadow-primary/25"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
               >
-                Backup & Penyimpanan
+                <HardDrive className="h-3.5 w-3.5" /> Backup & Penyimpanan
               </button>
             )}
             <button
               onClick={() => setTab("search")}
               className={cn(
-                "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                activeTab === "search" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+                "inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all",
+                activeTab === "search"
+                  ? "bg-primary text-white shadow-sm shadow-primary/25"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >
-              Cari Arsip
+              <Search className="h-3.5 w-3.5" /> Cari Arsip
             </button>
           </div>
         }
@@ -728,26 +774,28 @@ function BackupTab(props: {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="archive-month">
-              Bulan backup (tanggal operasional WIB)
-            </label>
-            <input
-              id="archive-month"
-              type="month"
+      <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-primary/8 blur-2xl" />
+        <div className="relative flex flex-wrap items-end gap-3">
+          <div className="min-w-[220px]">
+            <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <CalendarDays className="h-3.5 w-3.5" /> Bulan backup (tanggal operasional WIB)
+            </p>
+            <MonthPicker
               value={month}
-              onChange={(event) => setMonth(event.target.value)}
-              className="rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground"
+              onChange={setMonth}
+              maxMonth={todayJakarta().slice(0, 7)}
+              placeholder="Pilih bulan backup"
+              className="min-w-[220px]"
             />
           </div>
           <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
             <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} /> Muat ulang
           </Button>
-          <p className="text-xs text-muted-foreground">
-            Pekan kalender Senin–Minggu, dipotong pada batas bulan. Hanya pengiriman <b>COMPLETED</b> yang dapat diarsipkan.
-          </p>
+          <div className="ml-auto max-w-md rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+            Pekan kalender <b className="text-foreground">Senin–Minggu</b>, dipotong pada batas bulan. Hanya pengiriman{" "}
+            <b className="text-foreground">COMPLETED</b> yang dapat diarsipkan; bukti online tetap aman sampai Anda menghapusnya setelah verifikasi.
+          </div>
         </div>
       </div>
 
@@ -828,21 +876,38 @@ function BackupTab(props: {
                 key={job.id}
                 onClick={() => setSelectedJobId(selectedJobId === job.id ? null : job.id)}
                 className={cn(
-                  "flex w-full flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left shadow-sm transition-colors",
-                  selectedJobId === job.id ? "border-primary ring-1 ring-primary/30" : "border-border hover:bg-muted/40",
+                  "group flex w-full flex-wrap items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-left shadow-sm transition-all",
+                  selectedJobId === job.id
+                    ? "border-primary/60 ring-2 ring-primary/10"
+                    : "border-border hover:border-primary/30 hover:bg-muted/30",
                 )}
               >
-                <FileArchive className="h-4 w-4 shrink-0 text-primary" />
-                <span className="text-sm font-bold text-foreground">
-                  {formatDateId(job.periodStart)}
-                  {job.periodEnd !== job.periodStart ? ` – ${formatDateId(job.periodEnd)}` : ""}
+                <span
+                  className={cn(
+                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
+                    job.status === "deleted"
+                      ? "bg-success-light text-success"
+                      : job.status === "verified"
+                        ? "bg-primary/10 text-primary"
+                        : job.status === "partially_deleted"
+                          ? "bg-warning-light text-warning"
+                          : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  <FileArchive className="h-4 w-4" />
                 </span>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
-                  {job.parts.length} bagian • {formatBytes(job.stats.totalBytes)}
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-foreground">
+                    {formatDateId(job.periodStart)}
+                    {job.periodEnd !== job.periodStart ? ` – ${formatDateId(job.periodEnd)}` : ""}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                    {job.parts.length} bagian ZIP • {formatBytes(job.stats.totalBytes)} • dibuat {formatDateTime(job.createdAt)}
+                  </span>
                 </span>
                 <span
                   className={cn(
-                    "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                    "ml-auto rounded-full px-2.5 py-1 text-[10px] font-bold",
                     job.status === "deleted"
                       ? "bg-success-light text-success"
                       : job.status === "verified"
@@ -854,7 +919,12 @@ function BackupTab(props: {
                 >
                   {JOB_STATUS_LABEL[job.status]}
                 </span>
-                <span className="ml-auto text-[11px] text-muted-foreground">{formatDateTime(job.createdAt)}</span>
+                <ChevronDown
+                  className={cn(
+                    "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                    selectedJobId === job.id && "rotate-180 text-primary",
+                  )}
+                />
               </button>
             ))}
           </div>
@@ -1040,10 +1110,13 @@ function BackupTab(props: {
 
 function SearchTab() {
   const today = useMemo(() => todayJakarta(), []);
-  const [from, setFrom] = useState(addDays(today, -30));
-  const [to, setTo] = useState(today);
+  const initialRange = useMemo(() => presetDateRange("30d", today), [today]);
+  const [preset, setPreset] = useState<DatePreset>("30d");
+  const [from, setFrom] = useState(initialRange.from);
+  const [to, setTo] = useState(initialRange.to);
   const [driver, setDriver] = useState("");
   const [keyword, setKeyword] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1069,6 +1142,7 @@ function SearchTab() {
         });
         if (driver.trim()) params.set("driver", driver.trim());
         if (keyword.trim()) params.set("q", keyword.trim());
+        if (statusFilter !== "all") params.set("status", statusFilter);
         const response = await fetch(`/api/tms/epod/archive/assignments?${params.toString()}`, { cache: "no-store" });
         const data = await parseResponse<SearchResult>(response);
         setResult(data);
@@ -1080,8 +1154,27 @@ function SearchTab() {
         setLoading(false);
       }
     },
-    [from, to, driver, keyword],
+    [from, to, driver, keyword, statusFilter],
   );
+
+  const applyPreset = (value: string) => {
+    const next = value as DatePreset;
+    setPreset(next);
+    if (next === "custom") return;
+    const range = presetDateRange(next, today);
+    setFrom(range.from);
+    setTo(range.to);
+  };
+
+  const resetFilters = () => {
+    const range = presetDateRange("30d", today);
+    setPreset("30d");
+    setFrom(range.from);
+    setTo(range.to);
+    setStatusFilter("all");
+    setDriver("");
+    setKeyword("");
+  };
 
   useEffect(() => {
     // Muat hasil awal saat tab dibuka.
@@ -1150,63 +1243,127 @@ function SearchTab() {
           event.preventDefault();
           void search(1);
         }}
-        className="rounded-2xl border border-border bg-card p-4 shadow-sm"
+        className="relative overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-sm"
       >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="archive-from">
-              Tanggal operasional dari
+        <div className="pointer-events-none absolute -left-12 -top-16 h-44 w-44 rounded-full bg-primary/8 blur-2xl" />
+        <div className="relative grid gap-3 sm:grid-cols-2 xl:grid-cols-12">
+          <div className="xl:col-span-3">
+            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <SlidersHorizontal className="h-3.5 w-3.5" /> Rentang cepat
             </label>
-            <input
-              id="archive-from"
-              type="date"
+            <Select
+              value={preset}
+              onChange={applyPreset}
+              options={DATE_PRESET_OPTIONS}
+              searchable={false}
+              portal
+              portalMinWidth={220}
+            />
+          </div>
+          <div className="xl:col-span-2">
+            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <CalendarDays className="h-3.5 w-3.5" /> Dari tanggal
+            </label>
+            <DatePicker
               value={from}
-              onChange={(event) => setFrom(event.target.value)}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+              onChange={(value) => {
+                setFrom(value);
+                setPreset("custom");
+              }}
+              maxDate={to}
+              placeholder="Pilih tanggal"
             />
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="archive-to">
-              Sampai
+          <div className="xl:col-span-2">
+            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <CalendarDays className="h-3.5 w-3.5" /> Sampai tanggal
             </label>
-            <input
-              id="archive-to"
-              type="date"
+            <DatePicker
               value={to}
-              onChange={(event) => setTo(event.target.value)}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+              onChange={(value) => {
+                setTo(value);
+                setPreset("custom");
+              }}
+              minDate={from}
+              maxDate={today}
+              placeholder="Pilih tanggal"
             />
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="archive-driver">
-              Driver / petugas
+          <div className="xl:col-span-2">
+            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <Archive className="h-3.5 w-3.5" /> Status bukti
             </label>
-            <input
-              id="archive-driver"
-              type="text"
-              value={driver}
-              onChange={(event) => setDriver(event.target.value)}
-              placeholder="Nama driver"
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+            <Select
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={ARCHIVE_STATUS_OPTIONS}
+              searchable={false}
+              portal
+              portalMinWidth={220}
             />
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="archive-q">
-              Cari nomor tugas / nopol / tujuan
+          <div className="xl:col-span-3">
+            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground" htmlFor="archive-driver">
+              <UserRound className="h-3.5 w-3.5" /> Driver / petugas
             </label>
-            <input
-              id="archive-q"
-              type="text"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="Kata kunci"
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
-            />
+            <div className="relative">
+              <UserRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                id="archive-driver"
+                type="text"
+                value={driver}
+                onChange={(event) => setDriver(event.target.value)}
+                placeholder="Nama driver"
+                className="w-full rounded-xl border border-border bg-muted/30 py-2.5 pl-9 pr-3 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground/50 focus:border-primary focus:ring-2 focus:ring-primary/10"
+              />
+            </div>
           </div>
-          <Button type="submit" disabled={loading}>
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-            Cari
-          </Button>
+          <div className="xl:col-span-9">
+            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground" htmlFor="archive-q">
+              <Search className="h-3.5 w-3.5" /> Cari nomor tugas / nopol / tujuan
+            </label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                id="archive-q"
+                type="text"
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+                placeholder="Kata kunci pencarian"
+                className="w-full rounded-xl border border-border bg-muted/30 py-2.5 pl-9 pr-3 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground/50 focus:border-primary focus:ring-2 focus:ring-primary/10"
+              />
+            </div>
+          </div>
+          <div className="flex items-end gap-2 xl:col-span-3">
+            <Button type="button" variant="outline" onClick={resetFilters} disabled={loading} className="flex-1">
+              <RotateCcw className="h-4 w-4" /> Reset
+            </Button>
+            <Button type="submit" disabled={loading} className="flex-1">
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+              Cari
+            </Button>
+          </div>
+        </div>
+        <div className="relative mt-3 flex flex-wrap items-center gap-2 border-t border-border/70 pt-3 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/8 px-2.5 py-1 font-semibold text-primary">
+            <CalendarDays className="h-3 w-3" /> {formatDateId(from)} — {formatDateId(to)}
+          </span>
+          {driver.trim() && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 font-semibold text-foreground">
+              <UserRound className="h-3 w-3" /> {driver.trim()}
+            </span>
+          )}
+          {keyword.trim() && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 font-semibold text-foreground">
+              <Search className="h-3 w-3" /> {keyword.trim()}
+            </span>
+          )}
+          {statusFilter !== "all" && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 font-semibold text-foreground">
+              <Archive className="h-3 w-3" /> {ARCHIVE_STATUS_OPTIONS.find((option) => option.value === statusFilter)?.label}
+            </span>
+          )}
+          <span className="ml-auto hidden sm:inline">Tekan Enter atau tombol Cari untuk memperbarui hasil.</span>
         </div>
       </form>
 

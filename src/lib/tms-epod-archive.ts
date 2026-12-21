@@ -1162,6 +1162,8 @@ export interface ArchiveSearchFilters {
   to: string;
   driver?: string;
   q?: string;
+  /** all | archived (punya bukti terarsip) | online (punya bukti masih online). */
+  status?: string;
   page?: number;
   limit?: number;
 }
@@ -1291,6 +1293,7 @@ export async function searchArchiveAssignments(
 
   const driverTerm = (filters.driver ?? "").trim().toLowerCase();
   const searchTerm = (filters.q ?? "").trim().toLowerCase();
+  const statusFilter = filters.status === "archived" || filters.status === "online" ? filters.status : "all";
 
   interface Prepared {
     row: Row;
@@ -1377,8 +1380,15 @@ export async function searchArchiveAssignments(
     });
   }
 
-  const total = prepared.length;
-  const pageItems = prepared.slice((page - 1) * limit, page * limit);
+  const matched =
+    statusFilter === "all"
+      ? prepared
+      : prepared.filter((entry) =>
+          statusFilter === "archived" ? entry.evidenceArchived > 0 : entry.evidenceOnline > 0,
+        );
+
+  const total = matched.length;
+  const pageItems = matched.slice((page - 1) * limit, page * limit);
   const pageEvidenceIds = pageItems.flatMap((item) => item.evidenceIds);
   const refsByEvidence = await loadArchiveRefsByEvidence(admin, pageEvidenceIds);
 

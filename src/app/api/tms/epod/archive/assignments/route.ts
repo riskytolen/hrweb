@@ -34,6 +34,7 @@ export async function GET(request: Request) {
         to,
         driver: url.searchParams.get("driver") ?? undefined,
         q: url.searchParams.get("q") ?? undefined,
+        status: url.searchParams.get("status") ?? undefined,
         page: Number(url.searchParams.get("page") ?? 1) || 1,
         limit: Number(url.searchParams.get("limit") ?? 20) || 20,
       },
