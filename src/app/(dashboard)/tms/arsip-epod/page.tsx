@@ -42,6 +42,7 @@ import {
   addDays,
   formatBytes,
   formatDateId,
+  formatDateRangeId,
   todayJakarta,
 } from "@/lib/tms-epod-archive-shared";
 import { buildZipStore, crc32Hex, readZipStore } from "@/lib/zip-store";
@@ -817,16 +818,15 @@ function BackupTab(props: {
               return (
                 <div key={week.periodStart} className="rounded-2xl border border-border bg-card p-4 shadow-sm">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-bold text-foreground">
-                        Pekan {week.weekIndex} • {formatDateId(week.periodStart)}
-                        {week.periodEnd !== week.periodStart ? ` – ${formatDateId(week.periodEnd)}` : ""}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        {week.periodStart} s.d. {week.periodEnd}
+                    <div className="min-w-0">
+                      <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">
+                        Pekan {week.weekIndex}
+                      </span>
+                      <p className="mt-1.5 text-sm font-bold leading-snug text-foreground">
+                        {formatDateRangeId(week.periodStart, week.periodEnd)}
                       </p>
                     </div>
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
                       {week.onlineEvidence} file online
                     </span>
                   </div>

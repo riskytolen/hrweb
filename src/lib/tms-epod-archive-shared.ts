@@ -226,6 +226,37 @@ export function formatDateId(date: string | null | undefined): string {
   return dt.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
+const MONTH_NAMES_ID = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+];
+
+function parseIsoDateParts(date: string): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) return null;
+  return { year, month, day };
+}
+
+/** Rentang tanggal yang mudah dibaca, mis. "1–4 Oktober 2026" atau "1 November 2026". */
+export function formatDateRangeId(start: string, end?: string): string {
+  const a = parseIsoDateParts(start);
+  if (!a) return end && end !== start ? `${start} – ${end}` : start;
+  const b = end ? parseIsoDateParts(end) : a;
+  if (!b || start === end) return `${a.day} ${MONTH_NAMES_ID[a.month - 1]} ${a.year}`;
+  if (a.year === b.year && a.month === b.month) {
+    return `${a.day}–${b.day} ${MONTH_NAMES_ID[a.month - 1]} ${a.year}`;
+  }
+  if (a.year === b.year) {
+    return `${a.day} ${MONTH_NAMES_ID[a.month - 1]} – ${b.day} ${MONTH_NAMES_ID[b.month - 1]} ${a.year}`;
+  }
+  return `${a.day} ${MONTH_NAMES_ID[a.month - 1]} ${a.year} – ${b.day} ${MONTH_NAMES_ID[b.month - 1]} ${b.year}`;
+}
+
 export function archivePartFilename(
   periodStart: string,
   periodEnd: string,

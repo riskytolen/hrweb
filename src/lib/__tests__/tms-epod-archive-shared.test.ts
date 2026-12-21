@@ -3,6 +3,7 @@ import {
   archivePartFilename,
   canonicalEvidenceEntryPath,
   formatBytes,
+  formatDateRangeId,
   getMonthWeekRanges,
   isValidIsoDate,
   todayJakarta,
@@ -48,6 +49,13 @@ describe("tms-epod-archive-shared", () => {
         objectPath: "assignments/a1/stops/x/file",
       }),
     ).toBe("bukti/a1/s1/e2.png");
+  });
+
+  it("memformat rentang tanggal pekan dengan jelas", () => {
+    expect(formatDateRangeId("2026-10-01", "2026-10-04")).toBe("1–4 Oktober 2026");
+    expect(formatDateRangeId("2026-11-01", "2026-11-01")).toBe("1 November 2026");
+    expect(formatDateRangeId("2026-09-28", "2026-10-04")).toBe("28 September – 4 Oktober 2026");
+    expect(formatDateRangeId("2026-12-28", "2027-01-03")).toBe("28 Desember 2026 – 3 Januari 2027");
   });
 
   it("memakai waktu Jakarta untuk tanggal hari ini dan nama file bagian", () => {
