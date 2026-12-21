@@ -61,10 +61,12 @@ export async function POST(
       if (submissionIds.length > 0) {
         const { data, error } = await admin
           .from("tms_epod_evidence")
-          .select("bucket_id,object_path")
+          .select("bucket_id,object_path,archived_at")
           .in("submission_id", submissionIds);
         if (error) return epodError(error.message, 502);
-        paths = (data ?? []) as { bucket_id: string; object_path: string }[];
+        paths = ((data ?? []) as { bucket_id: string; object_path: string; archived_at?: string | null }[])
+          .filter((row) => !row.archived_at)
+          .map((row) => ({ bucket_id: row.bucket_id, object_path: row.object_path }));
       }
     }
 

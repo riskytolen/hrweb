@@ -127,6 +127,10 @@ export interface EpodEvidence {
   originalFilename: string | null;
   sortOrder: number;
   evidenceType: EpodEvidenceType;
+  /** Terisi bila file Storage sudah dihapus setelah backup lokal terverifikasi. */
+  archivedAt: string | null;
+  archiveEntryPath: string | null;
+  archivePartId: string | null;
 }
 
 // ─── Normalizer baris database ───
@@ -365,6 +369,9 @@ export function normalizeEpodEvidence(raw: unknown): EpodEvidence | null {
     originalFilename: toStr(pick(source, "original_filename", "originalFilename"), 200),
     sortOrder: toInt(pick(source, "sort_order", "sortOrder")),
     evidenceType: toEvidenceType(pick(source, "evidence_type", "evidenceType")),
+    archivedAt: toStr(pick(source, "archived_at", "archivedAt"), 40),
+    archiveEntryPath: toStr(pick(source, "archive_entry_path", "archiveEntryPath"), 500),
+    archivePartId: toStr(pick(source, "archive_part_id", "archivePartId"), 60),
   };
 }
 

@@ -43,6 +43,13 @@ export async function GET(
         .filter((item): item is EpodEvidence => item !== null);
 
       for (const row of rows) {
+        if (row.archivedAt) {
+          const withUrl: EvidenceWithUrl = { ...row, signedUrl: null };
+          const list = evidenceBySubmission[row.submissionId] ?? [];
+          list.push(withUrl);
+          evidenceBySubmission[row.submissionId] = list;
+          continue;
+        }
         const { data: signed } = await admin.storage
           .from(row.bucketId)
           .createSignedUrl(row.objectPath, SIGNED_URL_TTL_SECONDS);

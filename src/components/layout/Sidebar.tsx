@@ -46,6 +46,7 @@ import {
   Satellite,
   Route,
   PackageCheck,
+  Archive,
   ScrollText,
   Settings2,
   AlarmClockCheck,
@@ -207,6 +208,7 @@ const allSections: MenuSection[] = [
           { name: "Live Track Task", href: "/tms/live-track-task", icon: Route, permission: "tms.live-track-task" },
           { name: "Pengaturan Live Track", href: "/tms/live-track-settings", icon: Settings2, permission: "tms.live-track-config" },
           { name: "Monitoring e-POD", href: "/tms/epod", icon: PackageCheck, permission: "tms.epod" },
+          { name: "Arsip e-POD", href: "/tms/arsip-epod", icon: Archive, permission: "tms.epod" },
           { name: "Logger Trips", href: "/tms/logger-trips", icon: ScrollText, permission: "tms.logger-trips" },
           { name: "Pengaturan SLA", href: "/tms/sla", icon: AlarmClockCheck, permission: "tms.sla-config" },
         ],
@@ -274,6 +276,9 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
             if (item.href === "/settings/storage-usage") return isSuperAdmin;
             if (item.href === "/tms/epod") {
               return canViewTmsEpod(profile.roles?.permissions ?? [], profile.account_type);
+            }
+            if (item.href === "/tms/arsip-epod") {
+              return profile.account_type !== "external" && canViewTmsEpod(profile.roles?.permissions ?? [], profile.account_type);
             }
             if (item.href === "/tms/live-track-settings") {
               return canViewLiveTrackConfig(profile.roles?.permissions ?? [], profile.account_type);

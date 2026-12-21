@@ -531,11 +531,15 @@ export async function getAssignmentExportData(
       .filter((item): item is EpodEvidence => item !== null);
 
     for (const row of rows) {
-      const { data: signed } = await admin.storage
-        .from(row.bucketId)
-        .createSignedUrl(row.objectPath, EXPORT_SIGNED_URL_TTL_SECONDS);
+      let signedUrl: string | null = null;
+      if (!row.archivedAt) {
+        const { data: signed } = await admin.storage
+          .from(row.bucketId)
+          .createSignedUrl(row.objectPath, EXPORT_SIGNED_URL_TTL_SECONDS);
+        signedUrl = signed?.signedUrl ?? null;
+      }
       const list = evidenceBySubmission[row.submissionId] ?? [];
-      list.push({ ...row, signedUrl: signed?.signedUrl ?? null });
+      list.push({ ...row, signedUrl });
       evidenceBySubmission[row.submissionId] = list;
     }
   }

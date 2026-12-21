@@ -200,31 +200,44 @@ export default function EpodEvidenceGallery({
             )}
 
             {photos.length > 0 ? (
-              <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {photos.map((item) => (
-                  <a
-                    key={item.id}
-                    href={item.signedUrl ?? undefined}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="group relative block aspect-square overflow-hidden rounded-lg border border-border bg-muted"
-                  >
-                    {item.signedUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={item.signedUrl}
-                        alt={item.originalFilename ?? "Foto bukti"}
-                        className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                        loading="lazy"
-                      />
+              <>
+                <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {photos.map((item) =>
+                    item.signedUrl ? (
+                      <a
+                        key={item.id}
+                        href={item.signedUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="group relative block aspect-square overflow-hidden rounded-lg border border-border bg-muted"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={item.signedUrl}
+                          alt={item.originalFilename ?? "Foto bukti"}
+                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                          loading="lazy"
+                        />
+                      </a>
                     ) : (
-                      <span className="flex h-full w-full items-center justify-center text-muted-foreground">
-                        <ImageIcon className="h-5 w-5" />
-                      </span>
-                    )}
-                  </a>
-                ))}
-              </div>
+                      <div
+                        key={item.id}
+                        className="relative flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-dashed border-border bg-muted text-center text-muted-foreground"
+                      >
+                        <span className="flex flex-col items-center gap-1 px-1 text-[10px] font-semibold">
+                          <ImageIcon className="h-5 w-5" />
+                          {item.archivedAt ? "Diarsipkan" : "Tidak tersedia"}
+                        </span>
+                      </div>
+                    ),
+                  )}
+                </div>
+                {photos.some((item) => item.archivedAt) && (
+                  <p className="mt-1.5 text-[11px] text-muted-foreground">
+                    Foto berlabel “Diarsipkan” sudah dipindahkan ke backup lokal. Buka menu Arsip e-POD untuk melihatnya.
+                  </p>
+                )}
+              </>
             ) : (
               <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                 <ImageIcon className="h-3.5 w-3.5" />
@@ -244,9 +257,11 @@ export default function EpodEvidenceGallery({
                 />
               ) : (
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  {submission.evidencePurgedAt
-                    ? "Tanda tangan sudah dibersihkan (masa retensi)."
-                    : "Tanda tangan belum tersedia untuk versi ini."}
+                  {signature?.archivedAt
+                    ? "Tanda tangan sudah diarsipkan ke backup lokal. Buka menu Arsip e-POD untuk melihatnya."
+                    : submission.evidencePurgedAt
+                      ? "Tanda tangan sudah dibersihkan (masa retensi)."
+                      : "Tanda tangan belum tersedia untuk versi ini."}
                 </p>
               )}
             </div>
