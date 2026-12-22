@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   Landmark, Plus, Search, Pencil, Trash2, X, RefreshCw, FileDown, ChevronDown,
-  AlertTriangle, ArrowUpRight, ArrowDownRight, Wallet, Scale, Receipt, PiggyBank,
+  AlertTriangle, ArrowUpRight, ArrowDownRight, ArrowUpDown, Wallet, Scale, Receipt, PiggyBank,
 } from "lucide-react";
 import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
@@ -40,6 +40,7 @@ export default function FinanceArusKasPage() {
   const [adjustments, setAdjustments] = useState<DbFinanceCashAdjustment[]>([]);
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState("Semua");
+  const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [company, setCompany] = useState<DbFinanceCompanySettings | null>(null);
@@ -167,6 +168,12 @@ export default function FinanceArusKasPage() {
       return matchSearch && matchType;
     });
   }, [period, search, filterType]);
+
+  // Urutan tampilan saja: entri, saldo berjalan, dan ekspor tetap kronologis.
+  const displayedEntries = useMemo(
+    () => (sortOrder === "desc" ? [...filtered].reverse() : filtered),
+    [filtered, sortOrder],
+  );
 
   const companyInfo = useMemo(() => ({
     company_name: company?.company_name || "Perusahaan",
@@ -381,6 +388,30 @@ export default function FinanceArusKasPage() {
             <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className="px-3 py-2 rounded-xl border border-border bg-muted/30 text-sm text-foreground outline-none">
               {["Semua", "Masuk", "Keluar"].map((s) => <option key={s}>{s}</option>)}
             </select>
+            <div className="flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-0.5" role="group" aria-label="Urutan transaksi">
+              <button
+                type="button"
+                onClick={() => setSortOrder("desc")}
+                aria-pressed={sortOrder === "desc"}
+                className={cn(
+                  "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors",
+                  sortOrder === "desc" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <ArrowUpDown className="w-3.5 h-3.5" /> Terbaru
+              </button>
+              <button
+                type="button"
+                onClick={() => setSortOrder("asc")}
+                aria-pressed={sortOrder === "asc"}
+                className={cn(
+                  "px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors",
+                  sortOrder === "asc" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Terlama
+              </button>
+            </div>
             <div className="flex items-center gap-2 sm:ml-auto">
               <button onClick={fetchAll} className="p-2 rounded-lg hover:bg-muted text-muted-foreground" title="Refresh"><RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} /></button>
               {canInput && (
@@ -431,7 +462,7 @@ export default function FinanceArusKasPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((e) => (
+                {displayedEntries.map((e) => (
                   <tr key={e.key} className="border-b border-border/50 hover:bg-muted/20">
                     <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{fmtDate(e.tanggal)}</td>
                     <td className="px-4 py-3">
