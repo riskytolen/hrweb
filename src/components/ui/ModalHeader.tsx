@@ -16,6 +16,7 @@ interface ModalHeaderProps {
   actions?: ReactNode;
   onClose?: () => void;
   closeLabel?: string;
+  closeDisabled?: boolean;
   className?: string;
 }
 
@@ -31,6 +32,7 @@ export default function ModalHeader({
   actions,
   onClose,
   closeLabel = "Tutup modal",
+  closeDisabled = false,
   className,
 }: ModalHeaderProps) {
   return (
@@ -68,8 +70,9 @@ export default function ModalHeader({
             <button
               type="button"
               onClick={onClose}
+              disabled={closeDisabled}
               aria-label={closeLabel}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:pointer-events-none disabled:opacity-40"
             >
               <X className="h-4 w-4" />
             </button>

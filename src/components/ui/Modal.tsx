@@ -41,6 +41,7 @@ export default function Modal({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
         (onEscapeRef.current ?? onCloseRef.current)();
@@ -48,9 +49,19 @@ export default function Modal({
       }
       if (event.key !== "Tab" || !dialogRef.current) return;
 
-      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (element) => element.getClientRects().length > 0 || element === document.activeElement,
-      );
+      const layerRoots = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-modal-layer="true"]'),
+      ).filter((element) => element.getClientRects().length > 0);
+      const roots = [dialogRef.current, ...layerRoots];
+      const focusable = roots
+        .flatMap((root) =>
+          Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)),
+        )
+        .filter(
+          (element, index, list) =>
+            list.indexOf(element) === index &&
+            (element.getClientRects().length > 0 || element === document.activeElement),
+        );
       if (focusable.length === 0) {
         event.preventDefault();
         dialogRef.current.focus({ preventScroll: true });
