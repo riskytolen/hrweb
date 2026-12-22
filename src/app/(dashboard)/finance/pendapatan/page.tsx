@@ -23,9 +23,11 @@ import {
 } from "@/lib/finance";
 import type { InvoiceTaxScheme } from "@/lib/finance";
 import {
-  filterInvoicesByDate, filterPaymentsByDate, summarizeInvoiceCohort, summarizePayments,
+  DUE_DATE_FILTER_OPTIONS, describeDueDateFilter, filterInvoicesByDate, filterInvoicesByDueDate,
+  filterPaymentsByDate, summarizeInvoiceCohort, summarizePayments,
   exportRevenueInvoicesPdf, exportRevenuePaymentsPdf,
 } from "@/lib/finance-revenue-report";
+import type { DueDateFilterMode } from "@/lib/finance-revenue-report";
 import { monthStartOf, parseFinanceDbError } from "@/lib/finance-closing";
 import { SIGNATURE_BUCKET } from "@/lib/finance-signature";
 import InvoiceDeliveryModal from "@/components/finance/InvoiceDeliveryModal";
@@ -73,6 +75,9 @@ export default function FinancePendapatanPage() {
   const [filterStatus, setFilterStatus] = useState("Semua");
   const [invoiceFrom, setInvoiceFrom] = useState("");
   const [invoiceTo, setInvoiceTo] = useState("");
+  const [dueFilter, setDueFilter] = useState<DueDateFilterMode>("all");
+  const [dueFrom, setDueFrom] = useState("");
+  const [dueTo, setDueTo] = useState("");
   const [paymentFrom, setPaymentFrom] = useState("");
   const [paymentTo, setPaymentTo] = useState("");
   const [company, setCompany] = useState<DbFinanceCompanySettings | null>(null);
@@ -494,7 +499,7 @@ export default function FinancePendapatanPage() {
     }
   };
 
-  // ─── Filters (tanggal terpisah per tab, search/status hanya untuk tabel+export) ───
+  // ─── Filters (periode terpisah per tab; jatuh tempo/status/search hanya untuk daftar+export) ───
   const invoicePeriodInvoices = useMemo(
     () => filterInvoicesByDate(invoices, invoiceFrom, invoiceTo),
     [invoices, invoiceFrom, invoiceTo],
@@ -503,14 +508,36 @@ export default function FinancePendapatanPage() {
     () => summarizeInvoiceCohort(invoicePeriodInvoices.map((i) => ({ total_amount: i.total_amount, paid: i.paid ?? 0, status: i.status, pph_amount: i.pph_amount ?? 0 }))),
     [invoicePeriodInvoices],
   );
+  const today = localDateStr();
+  const dueFilteredInvoices = useMemo(
+    () => filterInvoicesByDueDate(invoicePeriodInvoices, { mode: dueFilter, from: dueFrom, to: dueTo }, today),
+    [invoicePeriodInvoices, dueFilter, dueFrom, dueTo, today],
+  );
   const filteredInvoices = useMemo(() => {
-    return invoicePeriodInvoices.filter((inv) => {
+    return dueFilteredInvoices.filter((inv) => {
       const s = search.toLowerCase();
       const matchSearch = !s || inv.invoice_no.toLowerCase().includes(s) || (inv.client?.company_name || inv.client?.contact_name || "").toLowerCase().includes(s);
       const matchStatus = filterStatus === "Semua" || inv.status === filterStatus;
       return matchSearch && matchStatus;
     });
-  }, [invoicePeriodInvoices, search, filterStatus]);
+  }, [dueFilteredInvoices, search, filterStatus]);
+  const dueDateFilterLabel = describeDueDateFilter({ mode: dueFilter, from: dueFrom, to: dueTo }, fmtDate);
+  const hasActiveInvoiceFilters = Boolean(
+    search.trim() || filterStatus !== "Semua" || dueFilter !== "all" || invoiceFrom || invoiceTo,
+  );
+  const handleDueFilterChange = (value: string) => {
+    const mode = value as DueDateFilterMode;
+    setDueFilter(mode);
+    if (mode !== "range") {
+      setDueFrom("");
+      setDueTo("");
+    }
+  };
+  const resetDueFilter = () => {
+    setDueFilter("all");
+    setDueFrom("");
+    setDueTo("");
+  };
 
   const paymentPeriodPayments = useMemo(
     () => filterPaymentsByDate(payments, paymentFrom, paymentTo),
@@ -600,7 +627,11 @@ export default function FinancePendapatanPage() {
         status: inv.status || "Belum Lunas",
       }));
       const summary = summarizeInvoiceCohort(filteredInvoices.map((i) => ({ total_amount: i.total_amount, paid: i.paid ?? 0, status: i.status, pph_amount: i.pph_amount ?? 0 })));
-      await exportRevenueInvoicesPdf({ rows, from: invoiceFrom, to: invoiceTo, statusFilter: filterStatus, search, company: companyInfo, summary });
+      await exportRevenueInvoicesPdf({
+        rows, from: invoiceFrom, to: invoiceTo, statusFilter: filterStatus,
+        dueDateFilter: dueFilter === "all" ? "" : dueDateFilterLabel,
+        search, company: companyInfo, summary,
+      });
       setShowExportMenu(false);
       addToast("success", "PDF Register Invoice diunduh.");
     } catch (err) {
@@ -868,12 +899,58 @@ export default function FinancePendapatanPage() {
                 )}
               </div>
             </div>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <span className="text-xs font-semibold text-muted-foreground">Jatuh tempo:</span>
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 flex-1">
+                <select
+                  aria-label="Filter jatuh tempo"
+                  value={dueFilter}
+                  onChange={(e) => handleDueFilterChange(e.target.value)}
+                  className="px-3 py-2 rounded-xl border border-border bg-muted/30 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
+                >
+                  {DUE_DATE_FILTER_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+                {dueFilter === "range" && (
+                  <>
+                    <DatePicker
+                      value={dueFrom}
+                      onChange={setDueFrom}
+                      placeholder="Dari tanggal"
+                      maxDate={dueTo || undefined}
+                      ariaLabel="Jatuh tempo dari tanggal"
+                      className="w-full sm:w-48"
+                    />
+                    <DatePicker
+                      value={dueTo}
+                      onChange={setDueTo}
+                      placeholder="Sampai tanggal"
+                      minDate={dueFrom || undefined}
+                      ariaLabel="Jatuh tempo sampai tanggal"
+                      className="w-full sm:w-48"
+                    />
+                  </>
+                )}
+                {dueFilter !== "all" && (
+                  <button onClick={resetDueFilter} className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted">
+                    <X className="w-3.5 h-3.5" /> Reset jatuh tempo
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Menampilkan <span className="font-semibold text-foreground">{filteredInvoices.length}</span> dari {invoicePeriodInvoices.length} invoice pada periode ini.
+              Ringkasan di atas mengikuti periode invoice; filter jatuh tempo, status, dan pencarian hanya memengaruhi daftar dan ekspor.
+            </p>
           </div>
           <div className="overflow-x-auto">
             {loading ? (
               <div className="flex items-center justify-center py-20"><div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" /></div>
             ) : filteredInvoices.length === 0 ? (
-              <div className="text-center py-20 text-muted-foreground text-sm">Belum ada invoice. Klik &quot;Buat Invoice&quot;.</div>
+              <div className="text-center py-20 text-muted-foreground text-sm">
+                {hasActiveInvoiceFilters ? "Tidak ada invoice yang cocok dengan filter aktif." : "Belum ada invoice. Klik \"Buat Invoice\"."}
+              </div>
             ) : (
               <table className="w-full text-sm">
                 <thead>

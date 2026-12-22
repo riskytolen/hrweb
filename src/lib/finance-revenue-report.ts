@@ -5,6 +5,8 @@
  * - Filter Invoice memakai `invoice_date`.
  * - Filter Pembayaran memakai `payment_date`.
  * - Batas tanggal inklusif, string kosong berarti tanpa batas.
+ * - Filter jatuh tempo hanya menyaring baris daftar/ekspor; KPI tetap memakai
+ *   cohort invoice dalam periode `invoice_date`.
  * - KPI Invoice dihitung dari cohort invoice dalam periode, memakai SELURUH
  *   pembayaran milik invoice tersebut (tanpa memotong payment_date).
  * - KPI Pembayaran dihitung dari pembayaran yang payment_date-nya masuk periode.
@@ -12,10 +14,36 @@
 
 import { downscaleDataUrl } from "./pdf-logo";
 import { invoiceTaxSchemeLabel } from "./finance";
+import { addDaysLocal } from "./utils";
 
 export interface RevenueDateRange {
   from: string;
   to: string;
+}
+
+export type DueDateFilterMode = "all" | "overdue" | "next7" | "next30" | "range";
+
+export const DUE_DATE_FILTER_OPTIONS: ReadonlyArray<{
+  value: DueDateFilterMode;
+  label: string;
+}> = [
+  { value: "all", label: "Semua" },
+  { value: "overdue", label: "Lewat jatuh tempo" },
+  { value: "next7", label: "7 hari ke depan" },
+  { value: "next30", label: "30 hari ke depan" },
+  { value: "range", label: "Rentang tanggal" },
+];
+
+export interface DueDateFilter {
+  mode: DueDateFilterMode;
+  from?: string;
+  to?: string;
+}
+
+export interface DueDateInvoiceItem {
+  due_date?: string | null;
+  total_amount: number;
+  paid?: number | null;
 }
 
 export interface InvoiceCohortItem {
@@ -115,6 +143,58 @@ export function filterPaymentsByDate<T extends { payment_date: string }>(
 ): T[] {
   if (!from && !to) return rows;
   return rows.filter((r) => isDateInRange(r.payment_date, from, to));
+}
+
+/**
+ * Filter daftar invoice berdasarkan tanggal jatuh tempo.
+ * - `overdue`: due_date < hari ini dan masih ada sisa tagihan (termasuk dibayar sebagian).
+ * - `next7` / `next30`: due_date hari ini s.d. horizon, hanya yang masih bersisa.
+ * - `range`: rentang inklusif due_date (termasuk invoice lunas), batas kosong = terbuka.
+ * Invoice tanpa due_date hanya lolos pada mode `all`.
+ */
+export function filterInvoicesByDueDate<T extends DueDateInvoiceItem>(
+  rows: T[],
+  filter: DueDateFilter,
+  today: string,
+): T[] {
+  const { mode, from = "", to = "" } = filter;
+  if (mode === "all") return rows;
+
+  const hasRemaining = (row: T) => (row.total_amount || 0) - (row.paid ?? 0) > 0;
+
+  if (mode === "overdue") {
+    return rows.filter(
+      (row) => Boolean(row.due_date) && (row.due_date as string) < today && hasRemaining(row),
+    );
+  }
+
+  if (mode === "next7" || mode === "next30") {
+    const until = addDaysLocal(today, mode === "next7" ? 7 : 30);
+    return rows.filter((row) => {
+      const due = row.due_date || "";
+      return due >= today && due <= until && hasRemaining(row);
+    });
+  }
+
+  return rows.filter((row) => Boolean(row.due_date) && isDateInRange(row.due_date as string, from, to));
+}
+
+/** Label ringkas filter jatuh tempo untuk UI/PDF. */
+export function describeDueDateFilter(
+  filter: DueDateFilter,
+  fmt: (s: string) => string = defaultFmtDate,
+): string {
+  const { mode, from = "", to = "" } = filter;
+  if (mode === "overdue") return "Lewat jatuh tempo";
+  if (mode === "next7") return "7 hari ke depan";
+  if (mode === "next30") return "30 hari ke depan";
+  if (mode === "range") {
+    if (!from && !to) return "Semua yang memiliki tanggal jatuh tempo";
+    if (from && to) return from === to ? fmt(from) : `${fmt(from)} – ${fmt(to)}`;
+    if (from) return `Sejak ${fmt(from)}`;
+    return `Sampai ${fmt(to)}`;
+  }
+  return "Semua";
 }
 
 function defaultFmtDate(s: string): string {
@@ -421,6 +501,7 @@ export async function exportRevenueInvoicesPdf(args: {
   from: string;
   to: string;
   statusFilter: string;
+  dueDateFilter?: string;
   search: string;
   company: RevenueCompanyInfo;
   summary: InvoiceCohortSummary;
@@ -435,6 +516,9 @@ export async function exportRevenueInvoicesPdf(args: {
   const margin = 14;
   const periodLabel = formatPeriodLabel(args.from, args.to);
   const filterBits: string[] = [];
+  if (args.dueDateFilter && args.dueDateFilter !== "Semua") {
+    filterBits.push(`Jatuh tempo: ${args.dueDateFilter}`);
+  }
   if (args.statusFilter && args.statusFilter !== "Semua") filterBits.push(`Status: ${args.statusFilter}`);
   if (args.search.trim()) filterBits.push(`Cari: ${args.search.trim()}`);
   const filterLine = filterBits.join(" • ");
