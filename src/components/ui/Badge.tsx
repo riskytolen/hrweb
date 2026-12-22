@@ -4,6 +4,8 @@ interface BadgeProps {
   children: React.ReactNode;
   variant?: "default" | "success" | "warning" | "danger" | "info" | "muted";
   size?: "sm" | "md";
+  shape?: "default" | "pill";
+  className?: string;
 }
 
 const variantStyles = {
@@ -19,13 +21,17 @@ export default function Badge({
   children,
   variant = "default",
   size = "sm",
+  shape = "default",
+  className,
 }: BadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center font-semibold rounded-lg",
+        "inline-flex items-center font-semibold",
+        shape === "pill" ? "rounded-full" : "rounded-lg",
         variantStyles[variant],
-        size === "sm" ? "text-[11px] px-2.5 py-1" : "text-xs px-3 py-1.5"
+        size === "sm" ? "text-[11px] px-2.5 py-1" : "text-xs px-3 py-1.5",
+        className
       )}
     >
       {children}

@@ -2,14 +2,19 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
-  ReceiptText, Plus, Search, Pencil, Trash2, X, RefreshCw, ChevronDown, Banknote,
-  Users, FileDown, AlertTriangle, Wallet, Eye, Lock,
+  AlertCircle, Banknote, CheckCircle2, ChevronDown, Eye, FileDown, FileSearch,
+  FileSpreadsheet, FileText, HandCoins, History, Lock, Pencil, PieChart, Plus,
+  ReceiptText, RefreshCw, RotateCcw, Trash2, TrendingUp, Users, Wallet,
+  type LucideIcon,
 } from "lucide-react";
 import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
-import Portal from "@/components/ui/Portal";
 import DatePicker from "@/components/ui/DatePicker";
+import FormField from "@/components/ui/FormField";
 import { CurrencyInput } from "@/components/ui/CurrencyInput";
+import { Input, Textarea } from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
+import Badge from "@/components/ui/Badge";
 import RouteGuard from "@/components/RouteGuard";
 import { cn, formatCurrency, localDateStr } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
@@ -17,7 +22,7 @@ import type { DbFinanceInvoice, DbFinanceInvoicePayment, DbFinanceClient, DbFina
 import { logAudit } from "@/lib/audit";
 import { useAuth } from "@/components/AuthProvider";
 import {
-  totalPaid, invoiceStatus, statusColor, generateInvoiceNo, PAYMENT_METHODS,
+  totalPaid, invoiceStatus, generateInvoiceNo, PAYMENT_METHODS,
   downloadCsv, fmtDate, calculateInvoiceTotals, invoiceTaxSchemeLabel,
   INVOICE_TAX_SCHEMES, DEFAULT_PPN_PERCENT, DEFAULT_PPH_PERCENT,
 } from "@/lib/finance";
@@ -31,7 +36,15 @@ import type { DueDateFilterMode } from "@/lib/finance-revenue-report";
 import { monthStartOf, parseFinanceDbError } from "@/lib/finance-closing";
 import { SIGNATURE_BUCKET } from "@/lib/finance-signature";
 import InvoiceDeliveryModal from "@/components/finance/InvoiceDeliveryModal";
+import DeliveryStatusBadge, { DELIVERY_STATUS_META } from "@/components/finance/DeliveryStatusBadge";
 import { DELIVERY_STATUSES, fetchDeliveries, latestDeliveries, type InvoiceDelivery } from "@/lib/finance-delivery";
+import RevenueModal from "./_components/RevenueModal";
+import ConfirmDialog from "./_components/ConfirmDialog";
+import InvoiceStatusBadge from "./_components/InvoiceStatusBadge";
+import {
+  AmountRow, EmptyState, FilterField, FilterToolbar, FormSection, KpiCard,
+  RowActionButton, SearchField, TableHeaderCell, TableLoading,
+} from "./_components/RevenueUi";
 
 type Tab = "invoices" | "payments" | "clients";
 type InvStatus = "Lunas" | "Sebagian" | "Belum Lunas";
@@ -49,7 +62,24 @@ interface PaymentRow extends DbFinanceInvoicePayment {
 
 interface Toast { id: number; type: "success" | "error"; msg: string }
 
-const inputClass = "w-full px-3 py-2.5 rounded-xl border border-border bg-muted/30 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 placeholder:text-muted-foreground/50 text-foreground";
+const INVOICE_STATUS_FILTER_OPTIONS = ["Semua", "Lunas", "Sebagian", "Belum Lunas"].map(
+  (value) => ({ value, label: value }),
+);
+const DUE_DATE_SELECT_OPTIONS = DUE_DATE_FILTER_OPTIONS.map((option) => ({
+  value: option.value,
+  label: option.label,
+}));
+const PAYMENT_METHOD_OPTIONS = PAYMENT_METHODS.map((method) => ({
+  value: method,
+  label: method,
+}));
+const DELIVERY_SELECT_OPTIONS = DELIVERY_STATUSES.map((status) => ({
+  value: status,
+  label: status,
+  color: DELIVERY_STATUS_META[status].color,
+}));
+const EXPORT_ITEM_CLASS =
+  "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-50";
 
 export default function FinancePendapatanPage() {
   const { getPermissionLevel } = useAuth();
@@ -538,6 +568,19 @@ export default function FinancePendapatanPage() {
     setDueFrom("");
     setDueTo("");
   };
+  const activeInvoiceFilterCount = [
+    search.trim(),
+    filterStatus !== "Semua",
+    dueFilter !== "all",
+    Boolean(invoiceFrom || invoiceTo),
+  ].filter(Boolean).length;
+  const resetInvoiceFilters = () => {
+    setSearch("");
+    setFilterStatus("Semua");
+    resetDueFilter();
+    setInvoiceFrom("");
+    setInvoiceTo("");
+  };
 
   const paymentPeriodPayments = useMemo(
     () => filterPaymentsByDate(payments, paymentFrom, paymentTo),
@@ -559,11 +602,41 @@ export default function FinancePendapatanPage() {
     const s = search.toLowerCase();
     return paymentPeriodPayments.filter((p) => !s || (p.invoice?.invoice_no || "").toLowerCase().includes(s) || (p.notes || "").toLowerCase().includes(s));
   }, [paymentPeriodPayments, search]);
+  const hasActivePaymentFilters = Boolean(search.trim() || paymentFrom || paymentTo);
+  const activePaymentFilterCount = [
+    search.trim(),
+    Boolean(paymentFrom || paymentTo),
+  ].filter(Boolean).length;
+  const resetPaymentFilters = () => {
+    setSearch("");
+    setPaymentFrom("");
+    setPaymentTo("");
+  };
 
   const filteredClients = useMemo(() => {
     const s = search.toLowerCase();
     return clients.filter((c) => !s || c.contact_name.toLowerCase().includes(s) || (c.company_name || "").toLowerCase().includes(s) || (c.email || "").toLowerCase().includes(s));
   }, [clients, search]);
+  const hasActiveClientFilters = Boolean(search.trim());
+  const activeClientFilterCount = hasActiveClientFilters ? 1 : 0;
+  const resetClientFilters = () => setSearch("");
+
+  const clientSelectOptions = useMemo(() => {
+    const active = clients
+      .filter((c) => c.status === "Aktif")
+      .map((c) => ({ value: String(c.id), label: c.company_name || c.contact_name }));
+    const options = [{ value: "0", label: "— Tanpa klien —" }, ...active];
+    if (invForm.client_id) {
+      const selected = clients.find((c) => c.id === invForm.client_id);
+      if (selected && selected.status !== "Aktif") {
+        options.push({
+          value: String(selected.id),
+          label: `${selected.company_name || selected.contact_name} (nonaktif)`,
+        });
+      }
+    }
+    return options;
+  }, [clients, invForm.client_id]);
 
   const companyInfo = useMemo(() => ({
     company_name: company?.company_name || "Perusahaan",
@@ -738,6 +811,74 @@ export default function FinancePendapatanPage() {
     }
   };
 
+  const exportActions: {
+    label: string;
+    icon: LucideIcon;
+    onClick: () => void;
+    disabled?: boolean;
+  }[] = tab === "payments"
+    ? [
+        {
+          label: "Export Pembayaran (CSV)",
+          icon: FileSpreadsheet,
+          onClick: () => {
+            exportPaymentsCsv();
+            setShowExportMenu(false);
+          },
+        },
+        {
+          label: exporting === "payment-pdf" ? "Membuat PDF..." : "Export Pembayaran (PDF)",
+          icon: FileText,
+          disabled: exporting === "payment-pdf",
+          onClick: () => {
+            void exportPaymentsPdf();
+          },
+        },
+      ]
+    : tab === "clients"
+      ? [
+          {
+            label: "Export Invoices (CSV)",
+            icon: FileSpreadsheet,
+            onClick: () => {
+              exportInvoicesCsv();
+              setShowExportMenu(false);
+            },
+          },
+          {
+            label: "Export Pembayaran (CSV)",
+            icon: FileSpreadsheet,
+            onClick: () => {
+              exportPaymentsCsv();
+              setShowExportMenu(false);
+            },
+          },
+        ]
+      : [
+          {
+            label: "Export Invoices (CSV)",
+            icon: FileSpreadsheet,
+            onClick: () => {
+              exportInvoicesCsv();
+              setShowExportMenu(false);
+            },
+          },
+          {
+            label: exporting === "invoice-pdf" ? "Membuat PDF..." : "Export Invoices (PDF)",
+            icon: FileText,
+            disabled: exporting === "invoice-pdf",
+            onClick: () => {
+              void exportInvoicesPdf();
+            },
+          },
+        ];
+
+  const tabItems: { key: Tab; label: string; icon: LucideIcon; count: number }[] = [
+    { key: "invoices", label: "Invoices", icon: ReceiptText, count: invoices.length },
+    { key: "payments", label: "Pembayaran", icon: Banknote, count: payments.length },
+    { key: "clients", label: "Klien", icon: Users, count: clients.length },
+  ];
+
   return (
     <RouteGuard permission="finance">
       <PageHeader
@@ -746,299 +887,538 @@ export default function FinancePendapatanPage() {
         icon={ReceiptText}
         actions={
           <div className="relative" ref={exportRef}>
-            <button
-              onClick={() => setShowExportMenu(!showExportMenu)}
-              className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold border border-border hover:bg-muted"
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={() => setShowExportMenu((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={showExportMenu}
+              className="w-full sm:w-auto"
             >
-              <FileDown className="w-4 h-4" />
+              <FileDown className="h-4 w-4" />
               Export
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
-            {showExportMenu && (
-              <div className="absolute right-0 top-full mt-2 w-56 bg-card border border-border rounded-xl shadow-xl overflow-hidden z-20">
-                {tab === "payments" ? (
-                  <>
-                    <button onClick={() => { exportPaymentsCsv(); setShowExportMenu(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted">
-                      Export Pembayaran (CSV)
-                    </button>
-                    <button onClick={() => { void exportPaymentsPdf(); }} disabled={exporting === "payment-pdf"} className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted disabled:opacity-50">
-                      {exporting === "payment-pdf" ? "Membuat PDF..." : "Export Pembayaran (PDF)"}
-                    </button>
-                  </>
-                ) : tab === "clients" ? (
-                  <>
-                    <button onClick={() => { exportInvoicesCsv(); setShowExportMenu(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted">
-                      Export Invoices (CSV)
-                    </button>
-                    <button onClick={() => { exportPaymentsCsv(); setShowExportMenu(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted">
-                      Export Pembayaran (CSV)
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button onClick={() => { exportInvoicesCsv(); setShowExportMenu(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted">
-                      Export Invoices (CSV)
-                    </button>
-                    <button onClick={() => { void exportInvoicesPdf(); }} disabled={exporting === "invoice-pdf"} className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted disabled:opacity-50">
-                      {exporting === "invoice-pdf" ? "Membuat PDF..." : "Export Invoices (PDF)"}
-                    </button>
-                  </>
+              <ChevronDown
+                className={cn(
+                  "h-3.5 w-3.5 transition-transform",
+                  showExportMenu && "rotate-180",
                 )}
+              />
+            </Button>
+            {showExportMenu && (
+              <div
+                role="menu"
+                aria-label="Menu export"
+                className="absolute right-0 top-full z-30 mt-2 w-64 overflow-hidden rounded-2xl border border-border/70 bg-card p-1.5 shadow-2xl shadow-slate-950/15"
+              >
+                {exportActions.map((action) => {
+                  const Icon = action.icon;
+                  return (
+                    <button
+                      key={action.label}
+                      type="button"
+                      role="menuitem"
+                      disabled={action.disabled}
+                      onClick={action.onClick}
+                      className={EXPORT_ITEM_CLASS}
+                    >
+                      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span>{action.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
         }
       />
 
-      {/* Tabs */}
-      {deliveryError && <p role="alert" className="text-danger text-sm mb-3">{deliveryError} <button className="underline" onClick={() => void loadDeliveries()}>Refresh pengiriman</button></p>}
-      {deliveryTarget && <InvoiceDeliveryModal invoiceId={deliveryTarget.invoice.id} invoiceNo={deliveryTarget.invoice.invoice_no} current={deliveryMap.get(deliveryTarget.invoice.id)} initialStatus={deliveryTarget.status} onClose={() => setDeliveryTarget(null)} onSaved={() => void loadDeliveries()} />}
-      <div className="flex items-center gap-1 p-1 bg-muted rounded-xl w-fit mb-4">
-        {([
-          { key: "invoices" as Tab, label: "Invoices", icon: ReceiptText, count: invoices.length },
-          { key: "payments" as Tab, label: "Pembayaran", icon: Banknote, count: payments.length },
-          { key: "clients" as Tab, label: "Klien", icon: Users, count: clients.length },
-        ]).map((t) => (
-          <button
-            key={t.key}
-            onClick={() => { setTab(t.key); setSearch(""); }}
-            className={cn(
-              "flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all",
-              tab === t.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-            )}
+      {deliveryError && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-col gap-3 rounded-2xl border border-danger/25 bg-danger-light/70 px-4 py-3 text-sm text-danger sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <p className="font-medium leading-relaxed">{deliveryError}</p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void loadDeliveries()}
+            className="shrink-0 self-start sm:self-auto"
           >
-            <t.icon className="w-4 h-4" />
-            {t.label}
-            <span className={cn("text-xs px-1.5 py-0.5 rounded-full font-semibold", tab === t.key ? "bg-primary/10 text-primary" : "bg-muted-foreground/10 text-muted-foreground")}>
-              {t.count}
-            </span>
-          </button>
-        ))}
+            Refresh pengiriman
+          </Button>
+        </div>
+      )}
+      {deliveryTarget && (
+        <InvoiceDeliveryModal
+          invoiceId={deliveryTarget.invoice.id}
+          invoiceNo={deliveryTarget.invoice.invoice_no}
+          current={deliveryMap.get(deliveryTarget.invoice.id)}
+          initialStatus={deliveryTarget.status}
+          onClose={() => setDeliveryTarget(null)}
+          onSaved={() => void loadDeliveries()}
+        />
+      )}
+
+      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div
+          role="tablist"
+          aria-label="Bagian pendapatan"
+          className="flex w-full gap-1 overflow-x-auto rounded-2xl border border-border/70 bg-muted/40 p-1 sm:w-fit"
+        >
+          {tabItems.map((item) => {
+            const Icon = item.icon;
+            const selected = tab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => {
+                  setTab(item.key);
+                  setSearch("");
+                }}
+                className={cn(
+                  "flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-medium transition-all sm:flex-none",
+                  selected
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Icon className="h-4 w-4" />
+                {item.label}
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                    selected
+                      ? "bg-primary/10 text-primary"
+                      : "bg-muted-foreground/10 text-muted-foreground",
+                  )}
+                >
+                  {item.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="md"
+            onClick={() => void fetchAll()}
+            disabled={loading}
+            title="Muat ulang data"
+          >
+            <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+            Muat ulang
+          </Button>
+          {tab === "invoices" && canInput && (
+            <Button type="button" size="md" icon={Plus} onClick={openNewInvoice}>
+              Buat Invoice
+            </Button>
+          )}
+          {tab === "clients" && canInput && (
+            <Button type="button" size="md" icon={Plus} onClick={openNewClient}>
+              Tambah Klien
+            </Button>
+          )}
+        </div>
       </div>
 
-      {/* KPI kontekstual per tab */}
       {tab === "invoices" && (
-        <div className="grid gap-3 sm:gap-4 grid-cols-2 xl:grid-cols-4 mb-4">
-          <div className="bg-card rounded-2xl border border-border p-4 shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground">Total Invoice</p>
-            <p className="text-lg font-bold text-foreground mt-1 tabular-nums">{formatCurrency(invoiceCohort.totalInv)}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">{invoiceCohort.count} invoice{(invoiceFrom || invoiceTo) ? " • periode terfilter" : ""}</p>
-          </div>
-          <div className="bg-card rounded-2xl border border-border p-4 shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground">Terkumpul</p>
-            <p className="text-lg font-bold text-success mt-1 tabular-nums">{formatCurrency(invoiceCohort.totalPaid)}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">Seluruh bayar milik invoice periode</p>
-          </div>
-          <div className="bg-card rounded-2xl border border-border p-4 shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground">Piutang</p>
-            <p className="text-lg font-bold text-warning mt-1 tabular-nums">{formatCurrency(invoiceCohort.piutang)}</p>
-          </div>
-          <div className="bg-card rounded-2xl border border-border p-4 shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground">Status</p>
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              <span className="px-2 py-0.5 rounded-full bg-success-light text-success text-[10px] font-semibold">Lunas {invoiceCohort.lunas}</span>
-              <span className="px-2 py-0.5 rounded-full bg-warning-light text-warning text-[10px] font-semibold">Sebagian {invoiceCohort.sebagian}</span>
-              <span className="px-2 py-0.5 rounded-full bg-danger-light text-danger text-[10px] font-semibold">Belum {invoiceCohort.belum}</span>
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+          <KpiCard
+            label="Total Invoice"
+            value={formatCurrency(invoiceCohort.totalInv)}
+            hint={`${invoiceCohort.count} invoice${(invoiceFrom || invoiceTo) ? " • periode terfilter" : ""}`}
+            icon={ReceiptText}
+            tone="primary"
+          />
+          <KpiCard
+            label="Terkumpul"
+            value={formatCurrency(invoiceCohort.totalPaid)}
+            hint="Seluruh bayar milik invoice periode"
+            icon={Banknote}
+            tone="success"
+          />
+          <KpiCard
+            label="Piutang"
+            value={formatCurrency(invoiceCohort.piutang)}
+            hint="Sisa tagihan invoice dalam periode"
+            icon={HandCoins}
+            tone="warning"
+          />
+          <KpiCard
+            label="Status Invoice"
+            hint="Distribusi status pada periode invoice"
+            icon={PieChart}
+            tone="accent"
+          >
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <span className="rounded-full bg-success-light px-2 py-0.5 text-[10px] font-semibold text-success">
+                Lunas {invoiceCohort.lunas}
+              </span>
+              <span className="rounded-full bg-warning-light px-2 py-0.5 text-[10px] font-semibold text-warning">
+                Sebagian {invoiceCohort.sebagian}
+              </span>
+              <span className="rounded-full bg-danger-light px-2 py-0.5 text-[10px] font-semibold text-danger">
+                Belum {invoiceCohort.belum}
+              </span>
             </div>
-          </div>
+          </KpiCard>
         </div>
       )}
       {tab === "payments" && (
-        <div className="grid gap-3 sm:gap-4 grid-cols-2 xl:grid-cols-4 mb-4">
-          <div className="bg-card rounded-2xl border border-border p-4 shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground">Transaksi</p>
-            <p className="text-lg font-bold text-foreground mt-1 tabular-nums">{paymentSummary.count}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">{(paymentFrom || paymentTo) ? "Periode terfilter" : "Semua periode"}</p>
-          </div>
-          <div className="bg-card rounded-2xl border border-border p-4 shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground">Total Diterima</p>
-            <p className="text-lg font-bold text-success mt-1 tabular-nums">{formatCurrency(paymentSummary.total)}</p>
-          </div>
-          <div className="bg-card rounded-2xl border border-border p-4 shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground">Rata-rata</p>
-            <p className="text-lg font-bold text-foreground mt-1 tabular-nums">{formatCurrency(paymentSummary.average)}</p>
-          </div>
-          <div className="bg-card rounded-2xl border border-border p-4 shadow-sm">
-            <p className="text-xs font-semibold text-muted-foreground">Metode Dominan</p>
-            <p className="text-lg font-bold text-foreground mt-1">{paymentSummary.dominantMethod}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">{paymentSummary.byMethod.slice(0, 2).map((m) => `${m.method} (${m.count})`).join(" • ") || "—"}</p>
-          </div>
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+          <KpiCard
+            label="Transaksi"
+            value={paymentSummary.count}
+            hint={(paymentFrom || paymentTo) ? "Periode terfilter" : "Semua periode"}
+            icon={ReceiptText}
+            tone="primary"
+          />
+          <KpiCard
+            label="Total Diterima"
+            value={formatCurrency(paymentSummary.total)}
+            hint="Pembayaran pada periode terpilih"
+            icon={Banknote}
+            tone="success"
+          />
+          <KpiCard
+            label="Rata-rata"
+            value={formatCurrency(paymentSummary.average)}
+            hint="Rata-rata per transaksi"
+            icon={TrendingUp}
+            tone="accent"
+          />
+          <KpiCard
+            label="Metode Dominan"
+            value={paymentSummary.dominantMethod}
+            valueSize="sm"
+            hint={paymentSummary.byMethod.slice(0, 2).map((m) => `${m.method} (${m.count})`).join(" • ") || "—"}
+            icon={Wallet}
+            tone="warning"
+          />
         </div>
       )}
 
       {/* ══════════ INVOICES ══════════ */}
       {tab === "invoices" && (
-        <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
-          <div className="p-4 border-b border-border flex flex-col gap-3">
-            <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-              <div className="flex items-center gap-2 bg-muted rounded-xl px-3 py-2 flex-1 max-w-sm">
-                <Search className="w-4 h-4 text-muted-foreground" />
-                <input type="text" placeholder="Cari no. invoice atau klien..." value={search} onChange={(e) => setSearch(e.target.value)} className="bg-transparent text-sm outline-none w-full text-foreground placeholder:text-muted-foreground/60" />
-              </div>
-              <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="px-3 py-2 rounded-xl border border-border bg-muted/30 text-sm text-foreground outline-none">
-                {["Semua", "Lunas", "Sebagian", "Belum Lunas"].map((s) => <option key={s}>{s}</option>)}
-              </select>
-              <div className="flex items-center gap-2 sm:ml-auto">
-                <button onClick={fetchAll} className="p-2 rounded-lg hover:bg-muted text-muted-foreground" title="Refresh"><RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} /></button>
-                {canInput && (
-                  <button onClick={openNewInvoice} className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-xl text-sm font-semibold hover:opacity-90 shadow-sm">
-                    <Plus className="w-4 h-4" /> Buat Invoice
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">Periode invoice:</span>
-              <div className="flex flex-col sm:flex-row gap-2 flex-1">
-                <DatePicker value={invoiceFrom} onChange={setInvoiceFrom} placeholder="Dari tanggal" maxDate={invoiceTo || undefined} className="w-full sm:w-48" />
-                <DatePicker value={invoiceTo} onChange={setInvoiceTo} placeholder="Sampai tanggal" minDate={invoiceFrom || undefined} className="w-full sm:w-48" />
-                {(invoiceFrom || invoiceTo) && (
-                  <button onClick={() => { setInvoiceFrom(""); setInvoiceTo(""); }} className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted">
-                    <X className="w-3.5 h-3.5" /> Reset
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">Jatuh tempo:</span>
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 flex-1">
-                <select
-                  aria-label="Filter jatuh tempo"
+        <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">
+          <FilterToolbar
+            activeCount={activeInvoiceFilterCount}
+            summary={
+              <>
+                Menampilkan{" "}
+                <span className="font-semibold text-foreground">{filteredInvoices.length}</span> dari{" "}
+                {invoicePeriodInvoices.length} invoice pada periode ini
+              </>
+            }
+            onReset={resetInvoiceFilters}
+            resetDisabled={!hasActiveInvoiceFilters}
+            footer="Ringkasan di atas mengikuti periode invoice; filter jatuh tempo, status, dan pencarian hanya memengaruhi daftar dan ekspor."
+          >
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+              <SearchField
+                label="Cari invoice"
+                value={search}
+                onChange={setSearch}
+                placeholder="No. invoice atau nama klien..."
+                className="md:col-span-2 xl:col-span-2"
+              />
+              <FilterField label="Status pembayaran">
+                <Select
+                  value={filterStatus}
+                  onChange={setFilterStatus}
+                  options={INVOICE_STATUS_FILTER_OPTIONS}
+                  portal
+                  portalMinWidth={190}
+                  ariaLabel="Filter status pembayaran"
+                  className="w-full"
+                />
+              </FilterField>
+              <FilterField label="Jatuh tempo">
+                <Select
                   value={dueFilter}
-                  onChange={(e) => handleDueFilterChange(e.target.value)}
-                  className="px-3 py-2 rounded-xl border border-border bg-muted/30 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
-                >
-                  {DUE_DATE_FILTER_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-                {dueFilter === "range" && (
-                  <>
+                  onChange={handleDueFilterChange}
+                  options={DUE_DATE_SELECT_OPTIONS}
+                  portal
+                  portalMinWidth={230}
+                  ariaLabel="Filter jatuh tempo"
+                  className="w-full"
+                />
+              </FilterField>
+              <FilterField label="Periode dari">
+                <DatePicker
+                  value={invoiceFrom}
+                  onChange={setInvoiceFrom}
+                  placeholder="Dari tanggal"
+                  maxDate={invoiceTo || undefined}
+                  clearable
+                  ariaLabel="Periode invoice dari tanggal"
+                  className="w-full"
+                />
+              </FilterField>
+              <FilterField label="Periode sampai">
+                <DatePicker
+                  value={invoiceTo}
+                  onChange={setInvoiceTo}
+                  placeholder="Sampai tanggal"
+                  minDate={invoiceFrom || undefined}
+                  clearable
+                  ariaLabel="Periode invoice sampai tanggal"
+                  className="w-full"
+                />
+              </FilterField>
+              {dueFilter === "range" && (
+                <>
+                  <FilterField label="Dari jatuh tempo" className="xl:col-span-2">
                     <DatePicker
                       value={dueFrom}
                       onChange={setDueFrom}
-                      placeholder="Dari tanggal"
+                      placeholder="Dari tanggal jatuh tempo"
                       maxDate={dueTo || undefined}
+                      clearable
                       ariaLabel="Jatuh tempo dari tanggal"
-                      className="w-full sm:w-48"
+                      className="w-full"
                     />
+                  </FilterField>
+                  <FilterField label="Sampai jatuh tempo" className="xl:col-span-2">
                     <DatePicker
                       value={dueTo}
                       onChange={setDueTo}
-                      placeholder="Sampai tanggal"
+                      placeholder="Sampai tanggal jatuh tempo"
                       minDate={dueFrom || undefined}
+                      clearable
                       ariaLabel="Jatuh tempo sampai tanggal"
-                      className="w-full sm:w-48"
+                      className="w-full"
                     />
-                  </>
-                )}
-                {dueFilter !== "all" && (
-                  <button onClick={resetDueFilter} className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted">
-                    <X className="w-3.5 h-3.5" /> Reset jatuh tempo
-                  </button>
-                )}
-              </div>
+                  </FilterField>
+                </>
+              )}
             </div>
-            <p className="text-[11px] text-muted-foreground">
-              Menampilkan <span className="font-semibold text-foreground">{filteredInvoices.length}</span> dari {invoicePeriodInvoices.length} invoice pada periode ini.
-              Ringkasan di atas mengikuti periode invoice; filter jatuh tempo, status, dan pencarian hanya memengaruhi daftar dan ekspor.
-            </p>
-          </div>
+          </FilterToolbar>
           <div className="overflow-x-auto">
             {loading ? (
-              <div className="flex items-center justify-center py-20"><div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" /></div>
+              <TableLoading label="Memuat invoice..." />
             ) : filteredInvoices.length === 0 ? (
-              <div className="text-center py-20 text-muted-foreground text-sm">
-                {hasActiveInvoiceFilters ? "Tidak ada invoice yang cocok dengan filter aktif." : "Belum ada invoice. Klik \"Buat Invoice\"."}
-              </div>
+              hasActiveInvoiceFilters ? (
+                <EmptyState
+                  icon={FileSearch}
+                  title="Tidak ada invoice sesuai filter"
+                  description="Coba ubah kata kunci, status, jatuh tempo, atau periode yang dipilih."
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={resetInvoiceFilters}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset filter
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={ReceiptText}
+                  title="Belum ada invoice"
+                  description={
+                    canInput
+                      ? "Klik \"Buat Invoice\" untuk mencatat pendapatan pertama."
+                      : "Invoice yang dibuat akan tampil di sini."
+                  }
+                />
+              )
             ) : (
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[1120px] text-sm">
+                <caption className="sr-only">
+                  Daftar invoice pendapatan beserta status pembayaran dan pengiriman
+                </caption>
                 <thead>
-                  <tr className="border-b border-border bg-muted/30">
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">No. Invoice</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Tanggal</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Klien</th>
-                    <th className="text-right px-4 py-3 font-semibold text-muted-foreground">Total</th>
-                    <th className="text-right px-4 py-3 font-semibold text-muted-foreground">Dibayar</th>
-                    <th className="text-right px-4 py-3 font-semibold text-muted-foreground">Sisa</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Status Bayar</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Pengiriman</th>
-                    <th className="text-right px-4 py-3 font-semibold text-muted-foreground">Aksi</th>
+                  <tr className="border-b border-border/70 bg-muted/40">
+                    <TableHeaderCell>No. Invoice</TableHeaderCell>
+                    <TableHeaderCell>Tanggal</TableHeaderCell>
+                    <TableHeaderCell>Klien</TableHeaderCell>
+                    <TableHeaderCell align="right">Total</TableHeaderCell>
+                    <TableHeaderCell align="right">Dibayar</TableHeaderCell>
+                    <TableHeaderCell align="right">Sisa</TableHeaderCell>
+                    <TableHeaderCell>Status Bayar</TableHeaderCell>
+                    <TableHeaderCell>Pengiriman</TableHeaderCell>
+                    <TableHeaderCell align="right">Aksi</TableHeaderCell>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredInvoices.map((inv) => {
                     const remaining = inv.total_amount - (inv.paid ?? 0);
+                    const status = inv.status || "Belum Lunas";
+                    const isOverdue =
+                      status === "Belum Lunas" &&
+                      Boolean(inv.due_date) &&
+                      (inv.due_date as string) < today &&
+                      inv.paid === 0;
+                    const delivery = deliveryMap.get(inv.id);
                     return (
-                      <tr key={inv.id} className="border-b border-border/50 hover:bg-muted/20">
-                        <td className="px-4 py-3">
+                      <tr
+                        key={inv.id}
+                        className="border-b border-border/50 last:border-b-0 hover:bg-muted/20"
+                      >
+                        <td className="px-4 py-3.5">
                           <p className="font-semibold text-foreground">{inv.invoice_no}</p>
-                          <p className="text-[11px] text-muted-foreground">{inv.description || "—"}</p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {inv.description || "—"}
+                          </p>
                           {(() => {
                             const bits: string[] = [];
                             if ((inv.toll_amount ?? 0) > 0) bits.push(`Toll ${formatCurrency(inv.toll_amount ?? 0)}`);
                             if ((inv.parking_amount ?? 0) > 0) bits.push(`Parkir ${formatCurrency(inv.parking_amount ?? 0)}`);
                             if ((inv.other_amount ?? 0) > 0) bits.push(`Lain ${formatCurrency(inv.other_amount ?? 0)}`);
                             if ((inv.pph_amount ?? 0) > 0) bits.push(`PPh ${formatCurrency(inv.pph_amount ?? 0)}`);
-                            return bits.length > 0 ? <p className="text-[11px] text-muted-foreground">{bits.join(" • ")}</p> : null;
+                            return bits.length > 0 ? (
+                              <p className="text-[11px] text-muted-foreground">{bits.join(" • ")}</p>
+                            ) : null;
                           })()}
-                          {inv.notes && <p className="text-[11px] text-muted-foreground italic break-words">Catatan: {inv.notes}</p>}
+                          {inv.notes && (
+                            <p className="break-words text-[11px] italic text-muted-foreground">
+                              Catatan: {inv.notes}
+                            </p>
+                          )}
                         </td>
-                        <td className="px-4 py-3 text-muted-foreground">
+                        <td className="px-4 py-3.5 text-muted-foreground">
                           <span className="inline-flex items-center gap-1.5">
                             {fmtDate(inv.invoice_date)}
-                            {isClosedDate(inv.invoice_date) && <Lock className="w-3 h-3 text-success" />}
+                            {isClosedDate(inv.invoice_date) && <Lock className="h-3 w-3 text-success" />}
                           </span>
-                          {inv.due_date && <p className="text-[11px]">Jth tempo {fmtDate(inv.due_date)}</p>}
+                          {inv.due_date && (
+                            <p className="text-[11px]">Jth tempo {fmtDate(inv.due_date)}</p>
+                          )}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3.5">
                           {inv.client ? (
                             <div>
-                              <p className="font-medium text-foreground">{inv.client.company_name || inv.client.contact_name}</p>
-                              {inv.client.company_name && <p className="text-[11px] text-muted-foreground">{inv.client.contact_name}</p>}
+                              <p className="font-medium text-foreground">
+                                {inv.client.company_name || inv.client.contact_name}
+                              </p>
+                              {inv.client.company_name && (
+                                <p className="text-[11px] text-muted-foreground">
+                                  {inv.client.contact_name}
+                                </p>
+                              )}
                             </div>
-                          ) : <span className="text-xs text-muted-foreground/60 italic">—</span>}
+                          ) : (
+                            <span className="text-xs italic text-muted-foreground/60">—</span>
+                          )}
                         </td>
-                        <td className="px-4 py-3 text-right font-semibold text-foreground tabular-nums">{formatCurrency(inv.total_amount)}</td>
-                        <td className="px-4 py-3 text-right text-success tabular-nums">{formatCurrency(inv.paid ?? 0)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">
-                          {remaining > 0 ? <span className="font-semibold text-warning">{formatCurrency(remaining)}</span> : <span className="text-muted-foreground">—</span>}
+                        <td className="px-4 py-3.5 text-right font-semibold text-foreground tabular-nums">
+                          {formatCurrency(inv.total_amount)}
                         </td>
-                        <td className="px-4 py-3">
-                          <span className={cn("inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold", statusColor(inv.status || "Belum Lunas"))}>
-                            {inv.status === "Belum Lunas" && inv.due_date && inv.due_date < localDateStr() && inv.paid === 0 ? "Overdue" : inv.status}
-                          </span>
+                        <td className="px-4 py-3.5 text-right text-success tabular-nums">
+                          {formatCurrency(inv.paid ?? 0)}
                         </td>
-                        <td className="px-4 py-3">
-                          {deliveryError ? <span className="text-danger text-xs">Tidak tersedia</span> : <>
-                            {canInput && (canEdit || deliveryMap.get(inv.id)?.status !== "Terkirim") ? <select aria-label={`Pengiriman ${inv.invoice_no}`} className="border border-border rounded-lg bg-card p-2 text-xs" value={deliveryMap.get(inv.id)?.status ?? ""} onChange={e => setDeliveryTarget({ invoice: inv, status: e.target.value as InvoiceDelivery["status"] })}><option value="" disabled>Belum Dicatat</option>{DELIVERY_STATUSES.map(s => <option key={s}>{s}</option>)}</select> : <span className="text-xs">{deliveryMap.get(inv.id)?.status ?? "Belum Dicatat"}</span>}
-                            <button className="block text-xs text-primary mt-1" onClick={() => setDeliveryTarget({ invoice: inv })}>{deliveryMap.has(inv.id) ? `Ke-${deliveryMap.get(inv.id)!.attempt} • Riwayat` : "Catat / Detail"}</button>
-                          </>}
+                        <td className="px-4 py-3.5 text-right tabular-nums">
+                          {remaining > 0 ? (
+                            <span className="font-semibold text-warning">
+                              {formatCurrency(remaining)}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-1">
-                            <button onClick={() => openInvDetail(inv)} className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground" title="Detail Invoice">
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            {canInput && (
-                              <button onClick={() => openPaymentModal(inv)} className="p-2 rounded-lg hover:bg-muted text-success hover:text-success" title="Catat Pembayaran">
-                                <Banknote className="w-4 h-4" />
+                        <td className="px-4 py-3.5">
+                          <InvoiceStatusBadge status={status} overdue={isOverdue} />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {deliveryError ? (
+                            <span className="text-xs font-medium text-danger">Tidak tersedia</span>
+                          ) : (
+                            <div className="flex flex-col items-start gap-1">
+                              {canInput && (canEdit || delivery?.status !== "Terkirim") ? (
+                                <Select
+                                  compact
+                                  portal
+                                  portalMinWidth={170}
+                                  value={delivery?.status ?? ""}
+                                  onChange={(value) =>
+                                    setDeliveryTarget({
+                                      invoice: inv,
+                                      status: value as InvoiceDelivery["status"],
+                                    })
+                                  }
+                                  options={DELIVERY_SELECT_OPTIONS}
+                                  placeholder="Belum Dicatat"
+                                  ariaLabel={`Pengiriman ${inv.invoice_no}`}
+                                  className="w-[142px]"
+                                />
+                              ) : (
+                                <DeliveryStatusBadge status={delivery?.status ?? "Belum Dicatat"} />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setDeliveryTarget({ invoice: inv })}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                              >
+                                <History className="h-3 w-3" />
+                                {delivery
+                                  ? `Ke-${delivery.attempt} • Riwayat`
+                                  : "Catat / Detail"}
                               </button>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center justify-end gap-0.5">
+                            <RowActionButton
+                              icon={Eye}
+                              label="Detail Invoice"
+                              onClick={() => openInvDetail(inv)}
+                            />
+                            {canInput && (
+                              <RowActionButton
+                                icon={Banknote}
+                                label="Catat Pembayaran"
+                                tone="success"
+                                onClick={() => openPaymentModal(inv)}
+                              />
                             )}
-                            <button onClick={() => openPayList(inv)} className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground" title="Riwayat Pembayaran">
-                              <Wallet className="w-4 h-4" />
-                            </button>
-                            <button onClick={() => { void downloadInvoicePdf(inv); }} disabled={printingInvoiceId === inv.id} className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-50" title="Download PDF Invoice">
-                              <FileDown className="w-4 h-4" />
-                            </button>
+                            <RowActionButton
+                              icon={Wallet}
+                              label="Riwayat Pembayaran"
+                              onClick={() => openPayList(inv)}
+                            />
+                            <RowActionButton
+                              icon={FileDown}
+                              label="Download PDF Invoice"
+                              disabled={printingInvoiceId === inv.id}
+                              onClick={() => {
+                                void downloadInvoicePdf(inv);
+                              }}
+                            />
                             {canEdit && !isClosedDate(inv.invoice_date) && (
                               <>
-                                <button onClick={() => openEditInvoice(inv)} className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground" title="Edit">
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                                <button onClick={() => setDeleteConfirm({ kind: "invoice", id: inv.id, label: inv.invoice_no })} className="p-2 rounded-lg hover:bg-danger-light text-muted-foreground hover:text-danger" title="Hapus">
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
+                                <RowActionButton
+                                  icon={Pencil}
+                                  label="Edit Invoice"
+                                  onClick={() => openEditInvoice(inv)}
+                                />
+                                <RowActionButton
+                                  icon={Trash2}
+                                  label="Hapus Invoice"
+                                  tone="danger"
+                                  onClick={() =>
+                                    setDeleteConfirm({
+                                      kind: "invoice",
+                                      id: inv.id,
+                                      label: inv.invoice_no,
+                                    })
+                                  }
+                                />
                               </>
                             )}
                           </div>
@@ -1055,63 +1435,139 @@ export default function FinancePendapatanPage() {
 
       {/* ══════════ PAYMENTS ══════════ */}
       {tab === "payments" && (
-        <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
-          <div className="p-4 border-b border-border flex flex-col gap-3">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="flex items-center gap-2 bg-muted rounded-xl px-3 py-2 flex-1 max-w-sm">
-                <Search className="w-4 h-4 text-muted-foreground" />
-                <input type="text" placeholder="Cari no. invoice..." value={search} onChange={(e) => setSearch(e.target.value)} className="bg-transparent text-sm outline-none w-full text-foreground placeholder:text-muted-foreground/60" />
-              </div>
-              <div className="flex items-center gap-2 sm:ml-auto">
-                <button onClick={fetchAll} className="p-2 rounded-lg hover:bg-muted text-muted-foreground" title="Refresh"><RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} /></button>
-              </div>
+        <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">
+          <FilterToolbar
+            activeCount={activePaymentFilterCount}
+            summary={
+              <>
+                Menampilkan{" "}
+                <span className="font-semibold text-foreground">{filteredPayments.length}</span> dari{" "}
+                {payments.length} pembayaran
+              </>
+            }
+            onReset={resetPaymentFilters}
+            resetDisabled={!hasActivePaymentFilters}
+            footer="Ringkasan di atas mengikuti periode pembayaran; pencarian hanya memengaruhi daftar dan ekspor."
+          >
+            <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-4">
+              <SearchField
+                label="Cari pembayaran"
+                value={search}
+                onChange={setSearch}
+                placeholder="No. invoice atau catatan..."
+                className="md:col-span-3 xl:col-span-2"
+              />
+              <FilterField label="Periode dari">
+                <DatePicker
+                  value={paymentFrom}
+                  onChange={setPaymentFrom}
+                  placeholder="Dari tanggal"
+                  maxDate={paymentTo || undefined}
+                  clearable
+                  ariaLabel="Periode pembayaran dari tanggal"
+                  className="w-full"
+                />
+              </FilterField>
+              <FilterField label="Periode sampai">
+                <DatePicker
+                  value={paymentTo}
+                  onChange={setPaymentTo}
+                  placeholder="Sampai tanggal"
+                  minDate={paymentFrom || undefined}
+                  clearable
+                  ariaLabel="Periode pembayaran sampai tanggal"
+                  className="w-full"
+                />
+              </FilterField>
             </div>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">Periode pembayaran:</span>
-              <div className="flex flex-col sm:flex-row gap-2 flex-1">
-                <DatePicker value={paymentFrom} onChange={setPaymentFrom} placeholder="Dari tanggal" maxDate={paymentTo || undefined} className="w-full sm:w-48" />
-                <DatePicker value={paymentTo} onChange={setPaymentTo} placeholder="Sampai tanggal" minDate={paymentFrom || undefined} className="w-full sm:w-48" />
-                {(paymentFrom || paymentTo) && (
-                  <button onClick={() => { setPaymentFrom(""); setPaymentTo(""); }} className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted">
-                    <X className="w-3.5 h-3.5" /> Reset
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+          </FilterToolbar>
           <div className="overflow-x-auto">
             {loading ? (
-              <div className="flex items-center justify-center py-20"><div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" /></div>
+              <TableLoading label="Memuat pembayaran..." />
             ) : filteredPayments.length === 0 ? (
-              <div className="text-center py-20 text-muted-foreground text-sm">Belum ada pembayaran tercatat.</div>
+              hasActivePaymentFilters ? (
+                <EmptyState
+                  icon={FileSearch}
+                  title="Tidak ada pembayaran sesuai filter"
+                  description="Coba ubah kata kunci atau periode pembayaran yang dipilih."
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={resetPaymentFilters}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset filter
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={Banknote}
+                  title="Belum ada pembayaran"
+                  description="Pembayaran invoice yang dicatat akan tampil di sini."
+                />
+              )
             ) : (
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[820px] text-sm">
+                <caption className="sr-only">
+                  Riwayat pembayaran invoice pendapatan
+                </caption>
                 <thead>
-                  <tr className="border-b border-border bg-muted/30">
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Tanggal</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">No. Invoice</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Metode</th>
-                    <th className="text-right px-4 py-3 font-semibold text-muted-foreground">Nominal</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Catatan</th>
-                    {canEdit && <th className="text-right px-4 py-3 font-semibold text-muted-foreground">Aksi</th>}
+                  <tr className="border-b border-border/70 bg-muted/40">
+                    <TableHeaderCell>Tanggal</TableHeaderCell>
+                    <TableHeaderCell>No. Invoice</TableHeaderCell>
+                    <TableHeaderCell>Metode</TableHeaderCell>
+                    <TableHeaderCell align="right">Nominal</TableHeaderCell>
+                    <TableHeaderCell>Catatan</TableHeaderCell>
+                    {canEdit && <TableHeaderCell align="right">Aksi</TableHeaderCell>}
                   </tr>
                 </thead>
                 <tbody>
                   {filteredPayments.map((p) => (
-                    <tr key={p.id} className="border-b border-border/50 hover:bg-muted/20">
-                      <td className="px-4 py-3 text-muted-foreground">{fmtDate(p.payment_date)}</td>
-                      <td className="px-4 py-3 font-semibold text-foreground">{p.invoice?.invoice_no || `Invoice #${p.invoice_id}`}</td>
-                      <td className="px-4 py-3"><span className="px-2 py-0.5 rounded-full bg-muted text-xs font-medium">{p.method || "—"}</span></td>
-                      <td className="px-4 py-3 text-right font-bold text-success tabular-nums">{formatCurrency(p.amount)}</td>
-                      <td className="px-4 py-3 text-muted-foreground text-xs">{p.notes || "—"}</td>
+                    <tr
+                      key={p.id}
+                      className="border-b border-border/50 last:border-b-0 hover:bg-muted/20"
+                    >
+                      <td className="px-4 py-3.5 text-muted-foreground">
+                        {fmtDate(p.payment_date)}
+                      </td>
+                      <td className="px-4 py-3.5 font-semibold text-foreground">
+                        {p.invoice?.invoice_no || `Invoice #${p.invoice_id}`}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                          {p.method || "—"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-bold text-success tabular-nums">
+                        {formatCurrency(p.amount)}
+                      </td>
+                      <td className="max-w-[320px] px-4 py-3.5 text-xs text-muted-foreground">
+                        <span className="line-clamp-2 break-words">{p.notes || "—"}</span>
+                      </td>
                       {canEdit && (
-                        <td className="px-4 py-3 text-right">
-                          <button onClick={() => openEditPayment(p)} className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground" title="Edit tanggal">
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button onClick={() => setDeleteConfirm({ kind: "payment", id: p.id, label: `Pembayaran ${formatCurrency(p.amount)}` })} className="p-2 rounded-lg hover:bg-danger-light text-muted-foreground hover:text-danger" title="Hapus">
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center justify-end gap-0.5">
+                            <RowActionButton
+                              icon={Pencil}
+                              label="Edit tanggal pembayaran"
+                              onClick={() => openEditPayment(p)}
+                            />
+                            <RowActionButton
+                              icon={Trash2}
+                              label="Hapus pembayaran"
+                              tone="danger"
+                              onClick={() =>
+                                setDeleteConfirm({
+                                  kind: "payment",
+                                  id: p.id,
+                                  label: `Pembayaran ${formatCurrency(p.amount)}`,
+                                })
+                              }
+                            />
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -1125,66 +1581,129 @@ export default function FinancePendapatanPage() {
 
       {/* ══════════ CLIENTS ══════════ */}
       {tab === "clients" && (
-        <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
-          <div className="p-4 border-b border-border flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="flex items-center gap-2 bg-muted rounded-xl px-3 py-2 flex-1 max-w-sm">
-              <Search className="w-4 h-4 text-muted-foreground" />
-              <input type="text" placeholder="Cari nama kontak / perusahaan..." value={search} onChange={(e) => setSearch(e.target.value)} className="bg-transparent text-sm outline-none w-full text-foreground placeholder:text-muted-foreground/60" />
+        <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">
+          <FilterToolbar
+            activeCount={activeClientFilterCount}
+            summary={
+              <>
+                Menampilkan{" "}
+                <span className="font-semibold text-foreground">{filteredClients.length}</span> dari{" "}
+                {clients.length} klien
+              </>
+            }
+            onReset={resetClientFilters}
+            resetDisabled={!hasActiveClientFilters}
+          >
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <SearchField
+                label="Cari klien"
+                value={search}
+                onChange={setSearch}
+                placeholder="Nama kontak, perusahaan, atau email..."
+                className="md:col-span-2 xl:col-span-1"
+              />
             </div>
-            <div className="flex items-center gap-2 sm:ml-auto">
-              <button onClick={fetchAll} className="p-2 rounded-lg hover:bg-muted text-muted-foreground" title="Refresh"><RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} /></button>
-              {canInput && (
-                <button onClick={openNewClient} className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-xl text-sm font-semibold hover:opacity-90 shadow-sm">
-                  <Plus className="w-4 h-4" /> Tambah Klien
-                </button>
-              )}
-            </div>
-          </div>
+          </FilterToolbar>
           <div className="overflow-x-auto">
             {loading ? (
-              <div className="flex items-center justify-center py-20"><div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" /></div>
+              <TableLoading label="Memuat klien..." />
             ) : filteredClients.length === 0 ? (
-              <div className="text-center py-20 text-muted-foreground text-sm">Belum ada klien.</div>
+              hasActiveClientFilters ? (
+                <EmptyState
+                  icon={FileSearch}
+                  title="Klien tidak ditemukan"
+                  description="Coba ubah kata kunci pencarian."
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={resetClientFilters}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset pencarian
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={Users}
+                  title="Belum ada klien"
+                  description={
+                    canInput
+                      ? "Klik \"Tambah Klien\" untuk menyimpan data pelanggan."
+                      : "Data klien yang tersimpan akan tampil di sini."
+                  }
+                />
+              )
             ) : (
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[860px] text-sm">
+                <caption className="sr-only">Daftar klien pendapatan</caption>
                 <thead>
-                  <tr className="border-b border-border bg-muted/30">
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Kontak</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Perusahaan</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Email / Telepon</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Alamat</th>
-                    <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Status</th>
-                    {canEdit && <th className="text-right px-4 py-3 font-semibold text-muted-foreground">Aksi</th>}
+                  <tr className="border-b border-border/70 bg-muted/40">
+                    <TableHeaderCell>Kontak</TableHeaderCell>
+                    <TableHeaderCell>Perusahaan</TableHeaderCell>
+                    <TableHeaderCell>Email / Telepon</TableHeaderCell>
+                    <TableHeaderCell>Alamat</TableHeaderCell>
+                    <TableHeaderCell>Status</TableHeaderCell>
+                    {canEdit && <TableHeaderCell align="right">Aksi</TableHeaderCell>}
                   </tr>
                 </thead>
                 <tbody>
                   {filteredClients.map((c) => (
-                    <tr key={c.id} className="border-b border-border/50 hover:bg-muted/20">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary to-accent flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
+                    <tr
+                      key={c.id}
+                      className="border-b border-border/50 last:border-b-0 hover:bg-muted/20"
+                    >
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-accent text-xs font-bold text-white">
                             {(c.company_name || c.contact_name).charAt(0).toUpperCase()}
                           </div>
                           <span className="font-semibold text-foreground">{c.contact_name}</span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-foreground">{c.company_name || <span className="text-xs text-muted-foreground/60 italic">—</span>}</td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground">
+                      <td className="px-4 py-3.5 text-foreground">
+                        {c.company_name || (
+                          <span className="text-xs italic text-muted-foreground/60">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-muted-foreground">
                         {c.email && <p>{c.email}</p>}
                         {c.phone && <p>{c.phone}</p>}
                         {!c.email && !c.phone && "—"}
                       </td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground max-w-[220px] truncate">{c.address || "—"}</td>
-                      <td className="px-4 py-3">
-                        <span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold", c.status === "Aktif" ? "bg-success-light text-success" : "bg-danger-light text-danger")}>
+                      <td className="max-w-[240px] truncate px-4 py-3.5 text-xs text-muted-foreground">
+                        {c.address || "—"}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <Badge
+                          variant={c.status === "Aktif" ? "success" : "danger"}
+                          shape="pill"
+                        >
                           {c.status}
-                        </span>
+                        </Badge>
                       </td>
                       {canEdit && (
-                        <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-1">
-                            <button onClick={() => openEditClient(c)} className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground" title="Edit"><Pencil className="w-4 h-4" /></button>
-                            <button onClick={() => setDeleteConfirm({ kind: "client", id: c.id, label: c.contact_name })} className="p-2 rounded-lg hover:bg-danger-light text-muted-foreground hover:text-danger" title="Hapus"><Trash2 className="w-4 h-4" /></button>
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center justify-end gap-0.5">
+                            <RowActionButton
+                              icon={Pencil}
+                              label="Edit Klien"
+                              onClick={() => openEditClient(c)}
+                            />
+                            <RowActionButton
+                              icon={Trash2}
+                              label="Hapus Klien"
+                              tone="danger"
+                              onClick={() =>
+                                setDeleteConfirm({
+                                  kind: "client",
+                                  id: c.id,
+                                  label: c.contact_name,
+                                })
+                              }
+                            />
                           </div>
                         </td>
                       )}
@@ -1199,526 +1718,946 @@ export default function FinancePendapatanPage() {
 
       {/* ─── MODAL: INVOICE ─── */}
       {showInvForm && (
-        <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => !invSaving && setShowInvForm(false)} />
-            <div className="relative w-full max-w-lg bg-card rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col" style={{ maxHeight: "calc(100vh - 2rem)" }}>
-              <div className="relative px-6 pt-6 pb-4 bg-gradient-to-br from-primary/[0.08] via-transparent to-transparent flex-shrink-0">
-                <button onClick={() => !invSaving && setShowInvForm(false)} className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-muted text-muted-foreground"><X className="w-4 h-4" /></button>
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-                    <ReceiptText className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">{editingInv ? "Edit Invoice" : "Buat Invoice"}</h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">Catat pendapatan yang ditagih ke klien</p>
-                  </div>
-                </div>
-              </div>
-              <div className="px-6 py-5 space-y-4 flex-1 overflow-y-auto">
-                {invError && <div className="p-3 rounded-xl bg-danger-light text-danger text-xs font-medium">{invError}</div>}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1.5 block">No. Invoice <span className="text-danger">*</span></label>
-                    <input type="text" value={invForm.invoice_no} onChange={(e) => setInvForm({ ...invForm, invoice_no: e.target.value })} className={inputClass} />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1.5 block">Tanggal <span className="text-danger">*</span></label>
-                    <DatePicker value={invForm.invoice_date} onChange={(v) => setInvForm({ ...invForm, invoice_date: v })} className="w-full" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1.5 block">Jatuh Tempo</label>
-                    <DatePicker value={invForm.due_date} onChange={(v) => setInvForm({ ...invForm, due_date: v })} className="w-full" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1.5 block">Klien</label>
-                    <div className="relative">
-                      <select value={invForm.client_id} onChange={(e) => setInvForm({ ...invForm, client_id: Number(e.target.value) })} className={inputClass + " appearance-none pr-8"}>
-                        <option value={0}>— Tanpa klien —</option>
-                        {clients.filter((c) => c.status === "Aktif").map((c) => (
-                          <option key={c.id} value={c.id}>{c.company_name || c.contact_name}</option>
-                        ))}
-                      </select>
-                      <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Deskripsi</label>
-                  <input type="text" value={invForm.description} onChange={(e) => setInvForm({ ...invForm, description: e.target.value })} className={inputClass} />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Komponen Biaya (Rp)</label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[11px] text-muted-foreground mb-1 block">Biaya Perjalanan <span className="text-danger">*</span></label>
-                      <CurrencyInput value={invForm.trip_amount} onChange={(v) => setInvForm({ ...invForm, trip_amount: v })} />
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-muted-foreground mb-1 block">Toll</label>
-                      <CurrencyInput value={invForm.toll_amount} onChange={(v) => setInvForm({ ...invForm, toll_amount: v })} />
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-muted-foreground mb-1 block">Parkir</label>
-                      <CurrencyInput value={invForm.parking_amount} onChange={(v) => setInvForm({ ...invForm, parking_amount: v })} />
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-muted-foreground mb-1 block">Biaya Lain</label>
-                      <CurrencyInput value={invForm.other_amount} onChange={(v) => setInvForm({ ...invForm, other_amount: v })} />
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Skema Perhitungan Pajak</label>
-                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-muted rounded-xl">
-                    {INVOICE_TAX_SCHEMES.map((s) => (
-                      <button
-                        key={s.value}
-                        type="button"
-                        onClick={() => setInvForm({ ...invForm, tax_scheme: s.value })}
-                        title={s.hint}
-                        className={cn(
-                          "px-3 py-2 rounded-lg text-xs font-semibold transition-all",
-                          invForm.tax_scheme === s.value
-                            ? "bg-card text-foreground shadow-sm"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {s.label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1.5">
-                    {invForm.tax_scheme === "all_components"
-                      ? "PPN & PPh dihitung dari Perjalanan + Toll + Parkir + Biaya Lain."
-                      : "PPN & PPh hanya dihitung dari Biaya Perjalanan."}
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1.5 block">PPN (%)</label>
-                    <input type="number" min={0} max={100} step={0.01} value={invForm.ppn_percent} onChange={(e) => setInvForm({ ...invForm, ppn_percent: Number(e.target.value) })} className={inputClass} />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1.5 block">PPh (%)</label>
-                    <input type="number" min={0} max={100} step={0.01} value={invForm.pph_percent} onChange={(e) => setInvForm({ ...invForm, pph_percent: Number(e.target.value) })} className={inputClass} />
-                  </div>
-                </div>
-                <div className="rounded-xl bg-muted/40 border border-border p-3.5 space-y-1.5 text-sm">
-                  <div className="flex justify-between text-muted-foreground"><span>Biaya Perjalanan</span><span className="tabular-nums">{formatCurrency(invTotals.trip_amount)}</span></div>
-                  {(invTotals.toll_amount > 0 || invTotals.parking_amount > 0 || invTotals.other_amount > 0) && (
-                    <>
-                      {invTotals.toll_amount > 0 && <div className="flex justify-between text-muted-foreground"><span className="pl-3">Toll</span><span className="tabular-nums">{formatCurrency(invTotals.toll_amount)}</span></div>}
-                      {invTotals.parking_amount > 0 && <div className="flex justify-between text-muted-foreground"><span className="pl-3">Parkir</span><span className="tabular-nums">{formatCurrency(invTotals.parking_amount)}</span></div>}
-                      {invTotals.other_amount > 0 && <div className="flex justify-between text-muted-foreground"><span className="pl-3">Biaya Lain</span><span className="tabular-nums">{formatCurrency(invTotals.other_amount)}</span></div>}
-                    </>
-                  )}
-                  <div className="flex justify-between text-muted-foreground font-medium"><span>Total Biaya</span><span className="tabular-nums">{formatCurrency(invTotals.base_amount)}</span></div>
-                  <div className="flex justify-between text-muted-foreground"><span>Dasar Pajak ({invoiceTaxSchemeLabel(invTotals.tax_scheme)})</span><span className="tabular-nums">{formatCurrency(invTotals.tax_base_amount)}</span></div>
-                  <div className="flex justify-between text-muted-foreground"><span>PPN ({invTotals.ppn_percent}%)</span><span className="tabular-nums text-success">+{formatCurrency(invTotals.ppn_amount)}</span></div>
-                  <div className="flex justify-between text-muted-foreground"><span>PPh ({invTotals.pph_percent}%)</span><span className="tabular-nums text-danger">−{formatCurrency(invTotals.pph_amount)}</span></div>
-                  <div className="flex justify-between font-bold text-foreground pt-1.5 border-t border-border"><span>Total Tagihan</span><span className="tabular-nums">{formatCurrency(invTotals.total_amount)}</span></div>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Catatan</label>
-                  <textarea value={invForm.notes} onChange={(e) => setInvForm({ ...invForm, notes: e.target.value })} rows={2} className={inputClass} />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Tanda Tangan pada PDF</label>
-                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tanda tangan pada PDF">
-                    {([
-                      { value: true, title: "TTD Sistem", desc: "Pakai TTD dari Pengaturan" },
-                      { value: false, title: "Dikosongkan", desc: "Tanda tangan manual" },
-                    ] as const).map((opt) => (
-                      <button
-                        key={opt.title}
-                        type="button"
-                        role="radio"
-                        aria-checked={invForm.use_signature === opt.value}
-                        onClick={() => setInvForm({ ...invForm, use_signature: opt.value })}
-                        className={cn(
-                          "rounded-xl border p-3 text-left transition-all",
-                          invForm.use_signature === opt.value
-                            ? "border-primary/40 bg-primary/5"
-                            : "border-border hover:bg-muted/40",
-                        )}
-                      >
-                        <p className="text-xs font-bold text-foreground">{opt.title}</p>
-                        <p className="mt-0.5 text-[10px] text-muted-foreground">{opt.desc}</p>
-                      </button>
-                    ))}
-                  </div>
-                  {invForm.use_signature && !company?.signer_signature_path && (
-                    <p className="text-[10px] text-warning mt-1">
-                      TTD sistem belum diunggah — PDF akan memakai area kosong. Atur di{" "}
-                      <a href="/finance/pengaturan" className="underline font-semibold">Pengaturan Finance</a>.
-                    </p>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-border bg-muted/20 flex-shrink-0">
-                <Button variant="outline" size="sm" onClick={() => setShowInvForm(false)} disabled={invSaving}>Batal</Button>
-                <Button size="sm" onClick={saveInvoice} disabled={invSaving || !invForm.invoice_no || !invForm.invoice_date}>
-                  {invSaving ? "Menyimpan..." : editingInv ? "Simpan" : "Buat Invoice"}
-                </Button>
-              </div>
+        <RevenueModal
+          eyebrow="Pendapatan • Invoice"
+          title={editingInv ? "Edit Invoice" : "Buat Invoice"}
+          description="Catat pendapatan yang ditagih ke klien"
+          icon={ReceiptText}
+          iconClassName="from-emerald-500 to-teal-600 shadow-emerald-500/25"
+          error={invError}
+          onClose={() => {
+            if (!invSaving) setShowInvForm(false);
+          }}
+          closeDisabled={invSaving}
+          panelClassName="max-w-2xl"
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowInvForm(false)}
+                disabled={invSaving}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={saveInvoice}
+                disabled={invSaving || !invForm.invoice_no || !invForm.invoice_date}
+              >
+                {invSaving ? "Menyimpan..." : editingInv ? "Simpan" : "Buat Invoice"}
+              </Button>
+            </>
+          }
+        >
+          <FormSection title="Informasi Invoice" icon={ReceiptText}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="No. Invoice" htmlFor="inv-no" required>
+                <Input
+                  id="inv-no"
+                  type="text"
+                  value={invForm.invoice_no}
+                  onChange={(event) =>
+                    setInvForm({ ...invForm, invoice_no: event.target.value })
+                  }
+                />
+              </FormField>
+              <FormField label="Tanggal" htmlFor="inv-date" required>
+                <DatePicker
+                  id="inv-date"
+                  value={invForm.invoice_date}
+                  onChange={(value) => setInvForm({ ...invForm, invoice_date: value })}
+                  className="w-full"
+                />
+              </FormField>
+              <FormField label="Jatuh Tempo" htmlFor="inv-due">
+                <DatePicker
+                  id="inv-due"
+                  value={invForm.due_date}
+                  onChange={(value) => setInvForm({ ...invForm, due_date: value })}
+                  clearable
+                  className="w-full"
+                />
+              </FormField>
+              <FormField label="Klien">
+                <Select
+                  value={String(invForm.client_id)}
+                  onChange={(value) =>
+                    setInvForm({ ...invForm, client_id: Number(value) })
+                  }
+                  options={clientSelectOptions}
+                  portal
+                  portalMinWidth={260}
+                  placeholder="Pilih klien"
+                  ariaLabel="Klien invoice"
+                  className="w-full"
+                />
+              </FormField>
             </div>
-          </div>
-        </Portal>
+            <FormField label="Deskripsi" htmlFor="inv-desc" className="mt-3">
+              <Input
+                id="inv-desc"
+                type="text"
+                value={invForm.description}
+                onChange={(event) =>
+                  setInvForm({ ...invForm, description: event.target.value })
+                }
+              />
+            </FormField>
+          </FormSection>
+
+          <FormSection title="Komponen Biaya (Rp)" icon={Banknote}>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField label="Biaya Perjalanan" htmlFor="inv-trip" required>
+                <CurrencyInput
+                  id="inv-trip"
+                  value={invForm.trip_amount}
+                  onChange={(value) => setInvForm({ ...invForm, trip_amount: value })}
+                />
+              </FormField>
+              <FormField label="Toll" htmlFor="inv-toll">
+                <CurrencyInput
+                  id="inv-toll"
+                  value={invForm.toll_amount}
+                  onChange={(value) => setInvForm({ ...invForm, toll_amount: value })}
+                />
+              </FormField>
+              <FormField label="Parkir" htmlFor="inv-park">
+                <CurrencyInput
+                  id="inv-park"
+                  value={invForm.parking_amount}
+                  onChange={(value) =>
+                    setInvForm({ ...invForm, parking_amount: value })
+                  }
+                />
+              </FormField>
+              <FormField label="Biaya Lain" htmlFor="inv-other">
+                <CurrencyInput
+                  id="inv-other"
+                  value={invForm.other_amount}
+                  onChange={(value) =>
+                    setInvForm({ ...invForm, other_amount: value })
+                  }
+                />
+              </FormField>
+            </div>
+          </FormSection>
+
+          <FormSection title="Pajak & Total" icon={PieChart}>
+            <FormField label="Skema Perhitungan Pajak">
+              <div
+                role="radiogroup"
+                aria-label="Skema perhitungan pajak"
+                className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1"
+              >
+                {INVOICE_TAX_SCHEMES.map((scheme) => {
+                  const selected = invForm.tax_scheme === scheme.value;
+                  return (
+                    <button
+                      key={scheme.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setInvForm({ ...invForm, tax_scheme: scheme.value })}
+                      title={scheme.hint}
+                      className={cn(
+                        "rounded-lg px-3 py-2 text-xs font-semibold transition-all",
+                        selected
+                          ? "bg-card text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {scheme.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                {invForm.tax_scheme === "all_components"
+                  ? "PPN & PPh dihitung dari Perjalanan + Toll + Parkir + Biaya Lain."
+                  : "PPN & PPh hanya dihitung dari Biaya Perjalanan."}
+              </p>
+            </FormField>
+
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <FormField label="PPN (%)" htmlFor="inv-ppn">
+                <Input
+                  id="inv-ppn"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={0.01}
+                  value={invForm.ppn_percent}
+                  onChange={(event) =>
+                    setInvForm({ ...invForm, ppn_percent: Number(event.target.value) })
+                  }
+                />
+              </FormField>
+              <FormField label="PPh (%)" htmlFor="inv-pph">
+                <Input
+                  id="inv-pph"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={0.01}
+                  value={invForm.pph_percent}
+                  onChange={(event) =>
+                    setInvForm({ ...invForm, pph_percent: Number(event.target.value) })
+                  }
+                />
+              </FormField>
+            </div>
+
+            <div className="mt-4 space-y-1.5 rounded-2xl border border-border/70 bg-muted/30 p-4">
+              <AmountRow
+                label="Biaya Perjalanan"
+                value={formatCurrency(invTotals.trip_amount)}
+              />
+              {invTotals.toll_amount > 0 && (
+                <AmountRow
+                  label={<span className="pl-3">Toll</span>}
+                  value={formatCurrency(invTotals.toll_amount)}
+                />
+              )}
+              {invTotals.parking_amount > 0 && (
+                <AmountRow
+                  label={<span className="pl-3">Parkir</span>}
+                  value={formatCurrency(invTotals.parking_amount)}
+                />
+              )}
+              {invTotals.other_amount > 0 && (
+                <AmountRow
+                  label={<span className="pl-3">Biaya Lain</span>}
+                  value={formatCurrency(invTotals.other_amount)}
+                />
+              )}
+              <AmountRow
+                label="Total Biaya"
+                value={formatCurrency(invTotals.base_amount)}
+              />
+              <AmountRow
+                label={`Dasar Pajak (${invoiceTaxSchemeLabel(invTotals.tax_scheme)})`}
+                value={formatCurrency(invTotals.tax_base_amount)}
+              />
+              <AmountRow
+                label={`PPN (${invTotals.ppn_percent}%)`}
+                value={`+${formatCurrency(invTotals.ppn_amount)}`}
+                tone="success"
+              />
+              <AmountRow
+                label={`PPh (${invTotals.pph_percent}%)`}
+                value={`−${formatCurrency(invTotals.pph_amount)}`}
+                tone="danger"
+              />
+              <AmountRow
+                label="Total Tagihan"
+                value={formatCurrency(invTotals.total_amount)}
+                emphasis
+                className="mt-1"
+              />
+            </div>
+          </FormSection>
+
+          <FormSection title="Catatan & Tanda Tangan" icon={FileText}>
+            <FormField label="Catatan" htmlFor="inv-notes">
+              <Textarea
+                id="inv-notes"
+                value={invForm.notes}
+                onChange={(event) => setInvForm({ ...invForm, notes: event.target.value })}
+                rows={2}
+              />
+            </FormField>
+            <FormField label="Tanda Tangan pada PDF" className="mt-3">
+              <div
+                className="grid gap-2 sm:grid-cols-2"
+                role="radiogroup"
+                aria-label="Tanda tangan pada PDF"
+              >
+                {([
+                  { value: true, title: "TTD Sistem", desc: "Pakai TTD dari Pengaturan" },
+                  { value: false, title: "Dikosongkan", desc: "Tanda tangan manual" },
+                ] as const).map((option) => {
+                  const selected = invForm.use_signature === option.value;
+                  return (
+                    <button
+                      key={option.title}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setInvForm({ ...invForm, use_signature: option.value })}
+                      className={cn(
+                        "rounded-xl border p-3 text-left transition-all",
+                        selected
+                          ? "border-primary/40 bg-primary/5 ring-2 ring-primary/10"
+                          : "border-border hover:bg-muted/40",
+                      )}
+                    >
+                      <p className="text-xs font-bold text-foreground">{option.title}</p>
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">{option.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+              {invForm.use_signature && !company?.signer_signature_path && (
+                <p className="mt-1.5 text-[10px] leading-relaxed text-warning">
+                  TTD sistem belum diunggah — PDF akan memakai area kosong. Atur di{" "}
+                  <a href="/finance/pengaturan" className="font-semibold underline">
+                    Pengaturan Finance
+                  </a>
+                  .
+                </p>
+              )}
+            </FormField>
+          </FormSection>
+        </RevenueModal>
       )}
 
       {/* ─── MODAL: DETAIL INVOICE ─── */}
       {showInvDetail && detailInvoice && (
-        <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowInvDetail(false)} />
-            <div className="relative w-full max-w-lg bg-card rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col" style={{ maxHeight: "calc(100vh - 2rem)" }}>
-              <div className="relative px-6 pt-6 pb-4 bg-gradient-to-br from-primary/[0.08] via-transparent to-transparent flex-shrink-0">
-                <button onClick={() => setShowInvDetail(false)} className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-muted text-muted-foreground"><X className="w-4 h-4" /></button>
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center shadow-lg">
-                    <Eye className="w-5 h-5 text-white" />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="text-base font-bold text-foreground truncate">{detailInvoice.invoice_no}</h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">Detail invoice & rincian tagihan</p>
-                  </div>
-                  <span className={cn("ml-auto px-2.5 py-1 rounded-full text-xs font-semibold flex-shrink-0", statusColor(detailInvoice.status || "Belum Lunas"))}>
-                    {detailInvoice.status}
-                  </span>
-                </div>
-              </div>
-              <div className="px-6 py-5 space-y-4 flex-1 overflow-y-auto text-sm">
-                <button className="w-full text-left rounded-xl border border-border p-3 hover:bg-muted" onClick={() => { setShowInvDetail(false); setDeliveryTarget({ invoice: detailInvoice }); }}>
-                  <span className="font-semibold">Pengiriman: {deliveryError ? "Gagal dimuat" : deliveryMap.get(detailInvoice.id)?.status ?? "Belum Dicatat"}</span>
-                  <span className="block text-xs text-primary mt-1">Lihat penerima, bukti foto, dan riwayat pengiriman</span>
-                </button>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-muted/40 border border-border p-3">
-                    <p className="text-[11px] font-semibold text-muted-foreground">Klien</p>
-                    <p className="font-semibold text-foreground mt-0.5">{detailInvoice.client ? (detailInvoice.client.company_name || detailInvoice.client.contact_name) : "—"}</p>
-                  </div>
-                  <div className="rounded-xl bg-muted/40 border border-border p-3">
-                    <p className="text-[11px] font-semibold text-muted-foreground">Tanggal</p>
-                    <p className="font-semibold text-foreground mt-0.5">{fmtDate(detailInvoice.invoice_date)}</p>
-                    {detailInvoice.due_date && <p className="text-[11px] text-muted-foreground">Jth tempo {fmtDate(detailInvoice.due_date)}</p>}
-                  </div>
-                </div>
-                {(detailInvoice.description || detailInvoice.notes) && (
-                  <div className="rounded-xl bg-muted/40 border border-border p-3">
-                    {detailInvoice.description && <p className="text-foreground">{detailInvoice.description}</p>}
-                    {detailInvoice.notes && <p className="text-xs text-muted-foreground italic mt-1">Catatan: {detailInvoice.notes}</p>}
-                  </div>
-                )}
-                <div className="rounded-xl bg-muted/40 border border-border p-3.5 space-y-1.5">
-                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Rincian Tagihan</p>
-                  <div className="flex justify-between text-muted-foreground"><span>Biaya Perjalanan</span><span className="tabular-nums">{formatCurrency(detailInvoice.trip_amount ?? detailInvoice.subtotal)}</span></div>
-                  {(detailInvoice.toll_amount ?? 0) > 0 && <div className="flex justify-between text-muted-foreground"><span className="pl-3">Toll</span><span className="tabular-nums">{formatCurrency(detailInvoice.toll_amount ?? 0)}</span></div>}
-                  {(detailInvoice.parking_amount ?? 0) > 0 && <div className="flex justify-between text-muted-foreground"><span className="pl-3">Parkir</span><span className="tabular-nums">{formatCurrency(detailInvoice.parking_amount ?? 0)}</span></div>}
-                  {(detailInvoice.other_amount ?? 0) > 0 && <div className="flex justify-between text-muted-foreground"><span className="pl-3">Biaya Lain</span><span className="tabular-nums">{formatCurrency(detailInvoice.other_amount ?? 0)}</span></div>}
-                  <div className="flex justify-between text-muted-foreground font-medium"><span>Total Biaya</span><span className="tabular-nums">{formatCurrency(detailInvoice.subtotal)}</span></div>
-                  <div className="flex justify-between items-center text-muted-foreground">
-                    <span>Skema Pajak</span>
-                    <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-semibold">{invoiceTaxSchemeLabel(detailInvoice.tax_scheme)}</span>
-                  </div>
-                  <div className="flex justify-between text-muted-foreground"><span>Dasar Pajak</span><span className="tabular-nums">{formatCurrency(detailInvoice.tax_base_amount ?? detailInvoice.subtotal)}</span></div>
-                  <div className="flex justify-between text-muted-foreground"><span>PPN ({Number(detailInvoice.ppn_percent ?? 0)}%)</span><span className="tabular-nums text-success">+{formatCurrency(detailInvoice.ppn_amount ?? 0)}</span></div>
-                  <div className="flex justify-between text-muted-foreground"><span>PPh ({Number(detailInvoice.pph_percent ?? 0)}%)</span><span className="tabular-nums text-danger">−{formatCurrency(detailInvoice.pph_amount ?? 0)}</span></div>
-                  <div className="flex justify-between font-bold text-foreground pt-1.5 border-t border-border"><span>Total Tagihan</span><span className="tabular-nums">{formatCurrency(detailInvoice.total_amount)}</span></div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="flex items-center justify-between rounded-xl bg-muted/40 border border-border p-3">
-                    <span className="text-muted-foreground text-xs">Dibayar</span>
-                    <span className="font-semibold text-success tabular-nums">{formatCurrency(detailInvoice.paid ?? 0)}</span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl bg-muted/40 border border-border p-3">
-                    <span className="text-muted-foreground text-xs">Sisa</span>
-                    <span className="font-semibold text-warning tabular-nums">{formatCurrency(detailInvoice.total_amount - (detailInvoice.paid ?? 0))}</span>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between rounded-xl bg-muted/40 border border-border p-3">
-                  <span className="text-muted-foreground text-xs">Tanda tangan PDF</span>
-                  <span className="text-xs font-semibold text-foreground">{detailInvoice.use_system_signature !== false ? "TTD sistem" : "Dikosongkan (manual)"}</span>
-                </div>
-                <div>
-                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">Riwayat Pembayaran ({(detailInvoice.payments || []).length})</p>
-                  {(detailInvoice.payments?.length || 0) === 0 ? (
-                    <p className="text-xs text-muted-foreground">Belum ada pembayaran untuk invoice ini.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {(detailInvoice.payments || []).map((p) => (
-                        <div key={p.id} className="flex items-center gap-3 p-2.5 rounded-xl bg-muted/40 border border-border/50">
-                          <div className="flex-1 min-w-0">
-                            <p className="font-semibold text-foreground tabular-nums">{formatCurrency(p.amount)}</p>
-                            <p className="text-[11px] text-muted-foreground">{fmtDate(p.payment_date)} · {p.method || "—"}{p.notes ? ` · ${p.notes}` : ""}</p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-border bg-muted/20 flex-shrink-0">
-                <Button variant="outline" size="sm" onClick={() => { void downloadInvoicePdf(detailInvoice); }} disabled={printingInvoiceId === detailInvoice.id}>
-                  {printingInvoiceId === detailInvoice.id ? "Membuat PDF..." : "Download PDF"}
+        <RevenueModal
+          eyebrow="Detail Invoice"
+          title={detailInvoice.invoice_no}
+          description="Detail invoice & rincian tagihan"
+          icon={Eye}
+          iconClassName="from-primary to-accent shadow-primary/25"
+          badge={
+            <InvoiceStatusBadge status={detailInvoice.status || "Belum Lunas"} />
+          }
+          onClose={() => setShowInvDetail(false)}
+          panelClassName="max-w-2xl"
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void downloadInvoicePdf(detailInvoice);
+                }}
+                disabled={printingInvoiceId === detailInvoice.id}
+              >
+                {printingInvoiceId === detailInvoice.id ? "Membuat PDF..." : "Download PDF"}
+              </Button>
+              {canEdit && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setShowInvDetail(false);
+                    openEditInvoice(detailInvoice);
+                  }}
+                >
+                  Edit Invoice
                 </Button>
-                {canEdit && (
-                  <Button size="sm" onClick={() => { setShowInvDetail(false); openEditInvoice(detailInvoice); }}>Edit Invoice</Button>
-                )}
-                <Button variant="outline" size="sm" onClick={() => setShowInvDetail(false)}>Tutup</Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowInvDetail(false)}
+              >
+                Tutup
+              </Button>
+            </>
+          }
+        >
+          <button
+            type="button"
+            className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-4 text-left shadow-sm transition-colors hover:border-primary/30 hover:bg-primary/[0.02]"
+            onClick={() => {
+              setShowInvDetail(false);
+              setDeliveryTarget({ invoice: detailInvoice });
+            }}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <History className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-muted-foreground">Pengiriman Invoice</p>
+                <p className="mt-0.5 text-sm font-bold text-foreground">
+                  {deliveryError
+                    ? "Gagal dimuat"
+                    : deliveryMap.get(detailInvoice.id)?.status ?? "Belum Dicatat"}
+                </p>
               </div>
             </div>
+            <span className="shrink-0 text-xs font-semibold text-primary group-hover:underline">
+              Lihat detail
+            </span>
+          </button>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Klien
+              </p>
+              <p className="mt-1 text-sm font-semibold text-foreground">
+                {detailInvoice.client
+                  ? detailInvoice.client.company_name || detailInvoice.client.contact_name
+                  : "—"}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Tanggal
+              </p>
+              <p className="mt-1 text-sm font-semibold text-foreground">
+                {fmtDate(detailInvoice.invoice_date)}
+              </p>
+              {detailInvoice.due_date && (
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Jatuh tempo {fmtDate(detailInvoice.due_date)}
+                </p>
+              )}
+            </div>
           </div>
-        </Portal>
+
+          {(detailInvoice.description || detailInvoice.notes) && (
+            <div className="rounded-2xl border border-border/70 bg-card p-4 text-sm shadow-sm">
+              {detailInvoice.description && (
+                <p className="text-foreground">{detailInvoice.description}</p>
+              )}
+              {detailInvoice.notes && (
+                <p className="mt-1 text-xs italic text-muted-foreground">
+                  Catatan: {detailInvoice.notes}
+                </p>
+              )}
+            </div>
+          )}
+
+          <FormSection title="Rincian Tagihan" icon={ReceiptText}>
+            <div className="space-y-1.5">
+              <AmountRow
+                label="Biaya Perjalanan"
+                value={formatCurrency(detailInvoice.trip_amount ?? detailInvoice.subtotal)}
+              />
+              {(detailInvoice.toll_amount ?? 0) > 0 && (
+                <AmountRow
+                  label={<span className="pl-3">Toll</span>}
+                  value={formatCurrency(detailInvoice.toll_amount ?? 0)}
+                />
+              )}
+              {(detailInvoice.parking_amount ?? 0) > 0 && (
+                <AmountRow
+                  label={<span className="pl-3">Parkir</span>}
+                  value={formatCurrency(detailInvoice.parking_amount ?? 0)}
+                />
+              )}
+              {(detailInvoice.other_amount ?? 0) > 0 && (
+                <AmountRow
+                  label={<span className="pl-3">Biaya Lain</span>}
+                  value={formatCurrency(detailInvoice.other_amount ?? 0)}
+                />
+              )}
+              <AmountRow
+                label="Total Biaya"
+                value={formatCurrency(detailInvoice.subtotal)}
+              />
+              <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+                <span>Skema Pajak</span>
+                <Badge shape="pill">
+                  {invoiceTaxSchemeLabel(detailInvoice.tax_scheme)}
+                </Badge>
+              </div>
+              <AmountRow
+                label="Dasar Pajak"
+                value={formatCurrency(detailInvoice.tax_base_amount ?? detailInvoice.subtotal)}
+              />
+              <AmountRow
+                label={`PPN (${Number(detailInvoice.ppn_percent ?? 0)}%)`}
+                value={`+${formatCurrency(detailInvoice.ppn_amount ?? 0)}`}
+                tone="success"
+              />
+              <AmountRow
+                label={`PPh (${Number(detailInvoice.pph_percent ?? 0)}%)`}
+                value={`−${formatCurrency(detailInvoice.pph_amount ?? 0)}`}
+                tone="danger"
+              />
+              <AmountRow
+                label="Total Tagihan"
+                value={formatCurrency(detailInvoice.total_amount)}
+                emphasis
+                className="mt-1"
+              />
+            </div>
+          </FormSection>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Dibayar
+              </p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-success">
+                {formatCurrency(detailInvoice.paid ?? 0)}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Sisa Tagihan
+              </p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-warning">
+                {formatCurrency(detailInvoice.total_amount - (detailInvoice.paid ?? 0))}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-4 text-xs shadow-sm">
+            <span className="text-muted-foreground">Tanda tangan PDF</span>
+            <span className="font-semibold text-foreground">
+              {detailInvoice.use_system_signature !== false
+                ? "TTD sistem"
+                : "Dikosongkan (manual)"}
+            </span>
+          </div>
+
+          <FormSection
+            title={`Riwayat Pembayaran (${(detailInvoice.payments || []).length})`}
+            icon={Wallet}
+          >
+            {(detailInvoice.payments?.length || 0) === 0 ? (
+              <EmptyState
+                icon={Wallet}
+                title="Belum ada pembayaran"
+                description="Pembayaran untuk invoice ini belum tercatat."
+                compact
+                className="py-6"
+              />
+            ) : (
+              <div className="space-y-2">
+                {(detailInvoice.payments || []).map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center gap-3 rounded-xl border border-border/60 bg-muted/30 p-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold tabular-nums text-foreground">
+                        {formatCurrency(p.amount)}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        {fmtDate(p.payment_date)} · {p.method || "—"}
+                        {p.notes ? ` · ${p.notes}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </FormSection>
+        </RevenueModal>
       )}
 
       {/* ─── MODAL: CATAT PEMBAYARAN ─── */}
       {showPayModal && payInvoice && (
-        <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => !paySaving && setShowPayModal(false)} />
-            <div className="relative w-full max-w-md bg-card rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col" style={{ maxHeight: "calc(100vh - 2rem)" }}>
-              <div className="relative px-6 pt-6 pb-4 bg-gradient-to-br from-success/[0.08] via-transparent to-transparent flex-shrink-0">
-                <button onClick={() => !paySaving && setShowPayModal(false)} className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-muted text-muted-foreground"><X className="w-4 h-4" /></button>
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-success to-emerald-600 flex items-center justify-center shadow-lg shadow-success/20">
-                    <Banknote className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">Catat Pembayaran</h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">{payInvoice.invoice_no} · Total {formatCurrency(payInvoice.total_amount)}</p>
-                  </div>
-                </div>
-              </div>
-              <div className="px-6 py-5 space-y-4 flex-1 overflow-y-auto">
-                {payError && <div className="p-3 rounded-xl bg-danger-light text-danger text-xs font-medium">{payError}</div>}
-                <div className="flex items-center justify-between rounded-xl bg-muted/40 border border-border p-3.5 text-sm">
-                  <span className="text-muted-foreground">Sudah dibayar</span>
-                  <span className="font-semibold text-success tabular-nums">{formatCurrency(payInvoice.paid ?? 0)}</span>
-                </div>
-                <div className="flex items-center justify-between rounded-xl bg-muted/40 border border-border p-3.5 text-sm">
-                  <span className="text-muted-foreground">Sisa tagihan</span>
-                  <span className="font-semibold text-warning tabular-nums">{formatCurrency(payInvoice.total_amount - (payInvoice.paid ?? 0))}</span>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1.5 block">Tanggal <span className="text-danger">*</span></label>
-                    <DatePicker value={payForm.payment_date} onChange={(v) => setPayForm({ ...payForm, payment_date: v })} className="w-full" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1.5 block">Metode</label>
-                    <div className="relative">
-                      <select value={payForm.method} onChange={(e) => setPayForm({ ...payForm, method: e.target.value })} className={inputClass + " appearance-none pr-8"}>
-                        {PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}
-                      </select>
-                      <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Nominal (Rp) <span className="text-danger">*</span></label>
-                  <CurrencyInput value={payForm.amount} onChange={(v) => setPayForm({ ...payForm, amount: v })} />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Catatan</label>
-                  <input type="text" value={payForm.notes} onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })} placeholder="Opsional" className={inputClass} />
-                </div>
-              </div>
-              <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-border bg-muted/20 flex-shrink-0">
-                <Button variant="outline" size="sm" onClick={() => setShowPayModal(false)} disabled={paySaving}>Batal</Button>
-                <Button size="sm" onClick={savePayment} disabled={paySaving || payForm.amount <= 0}>
-                  {paySaving ? "Menyimpan..." : "Simpan Pembayaran"}
-                </Button>
-              </div>
+        <RevenueModal
+          eyebrow="Pembayaran"
+          title="Catat Pembayaran"
+          description={`${payInvoice.invoice_no} · Total ${formatCurrency(payInvoice.total_amount)}`}
+          icon={Banknote}
+          iconClassName="from-success to-emerald-600 shadow-success/25"
+          error={payError}
+          onClose={() => {
+            if (!paySaving) setShowPayModal(false);
+          }}
+          closeDisabled={paySaving}
+          panelClassName="max-w-lg"
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowPayModal(false)}
+                disabled={paySaving}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={savePayment}
+                disabled={paySaving || payForm.amount <= 0}
+              >
+                {paySaving ? "Menyimpan..." : "Simpan Pembayaran"}
+              </Button>
+            </>
+          }
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Sudah dibayar
+              </p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-success">
+                {formatCurrency(payInvoice.paid ?? 0)}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Sisa tagihan
+              </p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-warning">
+                {formatCurrency(payInvoice.total_amount - (payInvoice.paid ?? 0))}
+              </p>
             </div>
           </div>
-        </Portal>
+          <FormSection title="Detail Pembayaran" icon={Banknote}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="Tanggal" htmlFor="pay-date" required>
+                <DatePicker
+                  id="pay-date"
+                  value={payForm.payment_date}
+                  onChange={(value) => setPayForm({ ...payForm, payment_date: value })}
+                  className="w-full"
+                />
+              </FormField>
+              <FormField label="Metode">
+                <Select
+                  value={payForm.method}
+                  onChange={(value) => setPayForm({ ...payForm, method: value })}
+                  options={PAYMENT_METHOD_OPTIONS}
+                  portal
+                  portalMinWidth={200}
+                  ariaLabel="Metode pembayaran"
+                  className="w-full"
+                />
+              </FormField>
+            </div>
+            <FormField label="Nominal (Rp)" htmlFor="pay-amount" required className="mt-3">
+              <CurrencyInput
+                id="pay-amount"
+                value={payForm.amount}
+                onChange={(value) => setPayForm({ ...payForm, amount: value })}
+              />
+            </FormField>
+            <FormField label="Catatan" htmlFor="pay-notes" className="mt-3">
+              <Input
+                id="pay-notes"
+                type="text"
+                value={payForm.notes}
+                onChange={(event) => setPayForm({ ...payForm, notes: event.target.value })}
+                placeholder="Opsional"
+              />
+            </FormField>
+          </FormSection>
+        </RevenueModal>
       )}
 
       {/* ─── MODAL: RIWAYAT PEMBAYARAN ─── */}
       {showPayList && payListInvoice && (
-        <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowPayList(false)} />
-            <div className="relative w-full max-w-md bg-card rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col" style={{ maxHeight: "calc(100vh - 2rem)" }}>
-              <div className="flex items-center justify-between px-5 py-4 bg-muted/30 flex-shrink-0">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-success-light flex items-center justify-center"><Wallet className="w-4 h-4 text-success" /></div>
-                  <div>
-                    <h2 className="text-sm font-bold text-foreground">{payListInvoice.invoice_no}</h2>
-                    <p className="text-[11px] text-muted-foreground">Riwayat pembayaran</p>
-                  </div>
-                </div>
-                <button onClick={() => setShowPayList(false)} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground"><X className="w-4 h-4" /></button>
-              </div>
-              <div className="p-5 space-y-3 flex-1 overflow-y-auto">
-                {(payListInvoice.payments?.length || 0) === 0 ? (
-                  <div className="text-center py-8 text-sm text-muted-foreground">Belum ada pembayaran untuk invoice ini.</div>
-                ) : (
-                  (payListInvoice.payments || []).map((p) => (
-                    <div key={p.id} className="flex items-center gap-3 p-3 rounded-xl bg-muted/40 border border-border/50">
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-foreground">{formatCurrency(p.amount)}</p>
-                        <p className="text-[11px] text-muted-foreground">{fmtDate(p.payment_date)} · {p.method || "—"}{p.notes ? ` · ${p.notes}` : ""}</p>
+        <RevenueModal
+          eyebrow="Riwayat Pembayaran"
+          title={payListInvoice.invoice_no}
+          description="Daftar pembayaran yang tercatat pada invoice ini"
+          icon={Wallet}
+          iconClassName="from-emerald-500 to-teal-600 shadow-emerald-500/25"
+          onClose={() => setShowPayList(false)}
+          panelClassName="max-w-lg"
+        >
+          {(payListInvoice.payments?.length || 0) === 0 ? (
+            <EmptyState
+              icon={Wallet}
+              title="Belum ada pembayaran"
+              description="Pembayaran untuk invoice ini belum tercatat."
+              compact
+              className="py-8"
+            />
+          ) : (
+            <div className="space-y-3">
+              {(payListInvoice.payments || []).map((p) => {
+                const paidSoFar = totalPaid(
+                  (payListInvoice.payments || []).slice(
+                    0,
+                    (payListInvoice.payments || []).indexOf(p) + 1,
+                  ),
+                );
+                const isPaid = Boolean(
+                  payListInvoice.payments && paidSoFar >= payListInvoice.total_amount,
+                );
+                return (
+                  <div
+                    key={p.id}
+                    className="flex items-start gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-success-light text-success">
+                      <Banknote className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-bold tabular-nums text-foreground">
+                          {formatCurrency(p.amount)}
+                        </p>
+                        <Badge
+                          variant={isPaid ? "success" : "warning"}
+                          shape="pill"
+                        >
+                          {isPaid ? "Lunas" : "Parsial"}
+                        </Badge>
                       </div>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <span className={cn("px-2 py-0.5 rounded-full text-[10px] font-semibold", payListInvoice.payments && totalPaid(payListInvoice.payments.slice(0, (payListInvoice.payments || []).indexOf(p) + 1)) >= payListInvoice.total_amount ? "bg-success-light text-success" : "bg-warning-light text-warning")}>
-                          {payListInvoice.payments && totalPaid(payListInvoice.payments.slice(0, (payListInvoice.payments || []).indexOf(p) + 1)) >= payListInvoice.total_amount ? "Lunas" : "Parsial"}
-                        </span>
-                        {canEdit && (
-                          <button onClick={() => openEditPayment(p)} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground" title="Edit tanggal"><Pencil className="w-3.5 h-3.5" /></button>
-                        )}
-                        {canEdit && (
-                          <button onClick={() => setDeleteConfirm({ kind: "payment", id: p.id, label: `Pembayaran ${formatCurrency(p.amount)}` })} className="p-1.5 rounded-lg hover:bg-danger-light text-muted-foreground hover:text-danger"><Trash2 className="w-3.5 h-3.5" /></button>
-                        )}
-                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                        {fmtDate(p.payment_date)} · {p.method || "—"}
+                        {p.notes ? ` · ${p.notes}` : ""}
+                      </p>
                     </div>
-                  ))
-                )}
-                <div className="flex items-center justify-between pt-3 border-t border-border text-sm">
-                  <span className="text-muted-foreground">Total dibayar</span>
-                  <span className="font-bold text-success tabular-nums">{formatCurrency(totalPaid(payListInvoice.payments || []))}</span>
-                </div>
-              </div>
+                    {canEdit && (
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <RowActionButton
+                          size="sm"
+                          icon={Pencil}
+                          label="Edit tanggal pembayaran"
+                          onClick={() => openEditPayment(p)}
+                        />
+                        <RowActionButton
+                          size="sm"
+                          icon={Trash2}
+                          label="Hapus pembayaran"
+                          tone="danger"
+                          onClick={() =>
+                            setDeleteConfirm({
+                              kind: "payment",
+                              id: p.id,
+                              label: `Pembayaran ${formatCurrency(p.amount)}`,
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
+          )}
+          <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+            <AmountRow
+              emphasis
+              label="Total dibayar"
+              value={formatCurrency(totalPaid(payListInvoice.payments || []))}
+              tone="success"
+            />
           </div>
-        </Portal>
+        </RevenueModal>
       )}
 
       {/* ─── MODAL: EDIT TANGGAL PEMBAYARAN ─── */}
       {editingPayment && (
-        <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => !editPaySaving && setEditingPayment(null)} />
-            <div className="relative w-full max-w-md bg-card rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col" style={{ maxHeight: "calc(100vh - 2rem)" }}>
-              <div className="relative px-6 pt-6 pb-4 bg-gradient-to-br from-primary/[0.08] via-transparent to-transparent flex-shrink-0">
-                <button onClick={() => !editPaySaving && setEditingPayment(null)} className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-muted text-muted-foreground"><X className="w-4 h-4" /></button>
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-primary to-blue-600 flex items-center justify-center shadow-lg shadow-primary/20">
-                    <Pencil className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">Edit Tanggal Pembayaran</h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">{editingPayment.invoice?.invoice_no || `Invoice #${editingPayment.invoice_id}`} · {formatCurrency(editingPayment.amount)}</p>
-                  </div>
-                </div>
-              </div>
-              <div className="px-6 py-5 space-y-4 flex-1 overflow-y-auto">
-                {editPayError && <div className="p-3 rounded-xl bg-danger-light text-danger text-xs font-medium">{editPayError}</div>}
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Tanggal Pembayaran <span className="text-danger">*</span></label>
-                  <DatePicker value={editPayDate} onChange={setEditPayDate} className="w-full" />
-                  <p className="text-[10px] text-muted-foreground mt-1">Tanggal lama: {fmtDate(editingPayment.payment_date)}. Periode yang sudah ditutup tidak bisa dipakai.</p>
-                </div>
-              </div>
-              <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-border bg-muted/20 flex-shrink-0">
-                <Button variant="outline" size="sm" onClick={() => setEditingPayment(null)} disabled={editPaySaving}>Batal</Button>
-                <Button size="sm" onClick={savePaymentDate} disabled={editPaySaving || !editPayDate}>
-                  {editPaySaving ? "Menyimpan..." : "Simpan Tanggal"}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </Portal>
+        <RevenueModal
+          eyebrow="Koreksi Pembayaran"
+          title="Edit Tanggal Pembayaran"
+          description={`${editingPayment.invoice?.invoice_no || `Invoice #${editingPayment.invoice_id}`} · ${formatCurrency(editingPayment.amount)}`}
+          icon={Pencil}
+          iconClassName="from-primary to-blue-600 shadow-primary/25"
+          error={editPayError}
+          onClose={() => {
+            if (!editPaySaving) setEditingPayment(null);
+          }}
+          closeDisabled={editPaySaving}
+          panelClassName="max-w-md"
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setEditingPayment(null)}
+                disabled={editPaySaving}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={savePaymentDate}
+                disabled={editPaySaving || !editPayDate}
+              >
+                {editPaySaving ? "Menyimpan..." : "Simpan Tanggal"}
+              </Button>
+            </>
+          }
+        >
+          <FormSection title="Tanggal Pembayaran" icon={Pencil}>
+            <FormField
+              label="Tanggal Pembayaran"
+              htmlFor="edit-pay-date"
+              required
+              hint={`Tanggal lama: ${fmtDate(editingPayment.payment_date)}. Periode yang sudah ditutup tidak bisa dipakai.`}
+            >
+              <DatePicker
+                id="edit-pay-date"
+                value={editPayDate}
+                onChange={setEditPayDate}
+                className="w-full"
+              />
+            </FormField>
+          </FormSection>
+        </RevenueModal>
       )}
 
       {/* ─── MODAL: KLIEN ─── */}
       {showClientForm && (
-        <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => !clientSaving && setShowClientForm(false)} />
-            <div className="relative w-full max-w-md bg-card rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col" style={{ maxHeight: "calc(100vh - 2rem)" }}>
-              <div className="relative px-6 pt-6 pb-4 bg-gradient-to-br from-primary/[0.08] via-transparent to-transparent flex-shrink-0">
-                <button onClick={() => !clientSaving && setShowClientForm(false)} className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-muted text-muted-foreground"><X className="w-4 h-4" /></button>
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center shadow-lg shadow-violet-500/20">
-                    <Users className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">{editingClient ? "Edit Klien" : "Tambah Klien"}</h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">Data pelanggan yang ditagih</p>
-                  </div>
-                </div>
-              </div>
-              <div className="px-6 py-5 space-y-4 flex-1 overflow-y-auto">
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Nama Kontak <span className="text-danger">*</span></label>
-                  <input type="text" value={clientForm.contact_name} onChange={(e) => setClientForm({ ...clientForm, contact_name: e.target.value })} className={inputClass} autoFocus />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Nama Perusahaan</label>
-                  <input type="text" value={clientForm.company_name} onChange={(e) => setClientForm({ ...clientForm, company_name: e.target.value })} className={inputClass} />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1.5 block">Email</label>
-                    <input type="email" value={clientForm.email} onChange={(e) => setClientForm({ ...clientForm, email: e.target.value })} className={inputClass} />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-foreground mb-1.5 block">Telepon</label>
-                    <input type="text" value={clientForm.phone} onChange={(e) => setClientForm({ ...clientForm, phone: e.target.value })} className={inputClass} />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Alamat</label>
-                  <textarea value={clientForm.address} onChange={(e) => setClientForm({ ...clientForm, address: e.target.value })} rows={2} className={inputClass} />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground mb-1.5 block">Status</label>
-                  <div className="flex gap-1.5">
-                    {(["Aktif", "Tidak Aktif"] as const).map((s) => (
-                      <button key={s} type="button" onClick={() => setClientForm({ ...clientForm, status: s })} className={cn(
-                        "flex-1 py-2.5 rounded-xl text-xs font-semibold border transition-all",
-                        clientForm.status === s ? (s === "Aktif" ? "bg-success/10 border-success/30 text-success" : "bg-danger/10 border-danger/30 text-danger") : "border-border text-muted-foreground hover:bg-muted"
-                      )}>
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-border bg-muted/20 flex-shrink-0">
-                <Button variant="outline" size="sm" onClick={() => setShowClientForm(false)} disabled={clientSaving}>Batal</Button>
-                <Button size="sm" onClick={saveClient} disabled={clientSaving || !clientForm.contact_name.trim()}>
-                  {clientSaving ? "Menyimpan..." : editingClient ? "Simpan" : "Tambah"}
-                </Button>
-              </div>
+        <RevenueModal
+          eyebrow="Data Pelanggan"
+          title={editingClient ? "Edit Klien" : "Tambah Klien"}
+          description="Data pelanggan yang ditagih"
+          icon={Users}
+          iconClassName="from-violet-500 to-purple-600 shadow-violet-500/25"
+          onClose={() => {
+            if (!clientSaving) setShowClientForm(false);
+          }}
+          closeDisabled={clientSaving}
+          panelClassName="max-w-lg"
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowClientForm(false)}
+                disabled={clientSaving}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={saveClient}
+                disabled={clientSaving || !clientForm.contact_name.trim()}
+              >
+                {clientSaving ? "Menyimpan..." : editingClient ? "Simpan" : "Tambah"}
+              </Button>
+            </>
+          }
+        >
+          <FormSection title="Informasi Klien" icon={Users}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="Nama Kontak" htmlFor="client-contact" required>
+                <Input
+                  id="client-contact"
+                  type="text"
+                  value={clientForm.contact_name}
+                  onChange={(event) =>
+                    setClientForm({ ...clientForm, contact_name: event.target.value })
+                  }
+                  autoFocus
+                />
+              </FormField>
+              <FormField label="Nama Perusahaan" htmlFor="client-company">
+                <Input
+                  id="client-company"
+                  type="text"
+                  value={clientForm.company_name}
+                  onChange={(event) =>
+                    setClientForm({ ...clientForm, company_name: event.target.value })
+                  }
+                />
+              </FormField>
+              <FormField label="Email" htmlFor="client-email">
+                <Input
+                  id="client-email"
+                  type="email"
+                  value={clientForm.email}
+                  onChange={(event) =>
+                    setClientForm({ ...clientForm, email: event.target.value })
+                  }
+                />
+              </FormField>
+              <FormField label="Telepon" htmlFor="client-phone">
+                <Input
+                  id="client-phone"
+                  type="text"
+                  value={clientForm.phone}
+                  onChange={(event) =>
+                    setClientForm({ ...clientForm, phone: event.target.value })
+                  }
+                />
+              </FormField>
             </div>
-          </div>
-        </Portal>
+            <FormField label="Alamat" htmlFor="client-address" className="mt-3">
+              <Textarea
+                id="client-address"
+                value={clientForm.address}
+                onChange={(event) =>
+                  setClientForm({ ...clientForm, address: event.target.value })
+                }
+                rows={2}
+              />
+            </FormField>
+            <FormField label="Status" className="mt-3">
+              <div className="flex gap-2">
+                {(["Aktif", "Tidak Aktif"] as const).map((status) => {
+                  const selected = clientForm.status === status;
+                  return (
+                    <button
+                      key={status}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setClientForm({ ...clientForm, status })}
+                      className={cn(
+                        "flex-1 rounded-xl border py-2.5 text-xs font-semibold transition-all",
+                        selected
+                          ? status === "Aktif"
+                            ? "border-success/30 bg-success/10 text-success"
+                            : "border-danger/30 bg-danger/10 text-danger"
+                          : "border-border text-muted-foreground hover:bg-muted",
+                      )}
+                    >
+                      {status}
+                    </button>
+                  );
+                })}
+              </div>
+            </FormField>
+          </FormSection>
+        </RevenueModal>
       )}
 
       {/* ─── CONFIRM DELETE ─── */}
       {deleteConfirm && (
-        <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => !deleting && setDeleteConfirm(null)} />
-            <div className="relative w-full max-w-sm bg-card rounded-2xl shadow-2xl animate-scale-in p-6 text-center">
-              <div className="w-12 h-12 rounded-xl bg-danger-light flex items-center justify-center mx-auto">
-                <AlertTriangle className="w-6 h-6 text-danger" />
-              </div>
-              <h3 className="text-base font-bold text-foreground mt-4">Hapus {deleteConfirm.kind === "invoice" ? "Invoice" : deleteConfirm.kind === "payment" ? "Pembayaran" : "Klien"}?</h3>
-              <p className="text-sm text-muted-foreground mt-1.5">
-                &quot;{deleteConfirm.label}&quot; akan dihapus permanen.
-                {deleteConfirm.kind === "invoice" && " Pembayaran terkait ikut terhapus."}
-                {deleteConfirm.kind === "client" && " Invoice lama tidak terhapus, klien jadi tidak tertaut."}
-              </p>
-              <div className="flex gap-2 mt-6">
-                <Button variant="outline" size="sm" className="flex-1" onClick={() => setDeleteConfirm(null)} disabled={deleting}>Batal</Button>
-                <Button size="sm" variant="danger" className="flex-1" onClick={() => deleteConfirm.kind === "invoice" ? deleteInvoice(deleteConfirm.id) : deleteConfirm.kind === "payment" ? deletePayment(deleteConfirm.id) : deleteClient(deleteConfirm.id)} disabled={deleting}>
-                  {deleting ? "Menghapus..." : "Hapus"}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </Portal>
+        <ConfirmDialog
+          title={`Hapus ${deleteConfirm.kind === "invoice" ? "Invoice" : deleteConfirm.kind === "payment" ? "Pembayaran" : "Klien"}?`}
+          description={
+            <>
+              &quot;{deleteConfirm.label}&quot; akan dihapus permanen.
+              {deleteConfirm.kind === "invoice" && " Pembayaran terkait ikut terhapus."}
+              {deleteConfirm.kind === "client" &&
+                " Invoice lama tidak terhapus, klien jadi tidak tertaut."}
+            </>
+          }
+          busy={deleting}
+          onCancel={() => setDeleteConfirm(null)}
+          onConfirm={() => {
+            void (
+              deleteConfirm.kind === "invoice"
+                ? deleteInvoice(deleteConfirm.id)
+                : deleteConfirm.kind === "payment"
+                  ? deletePayment(deleteConfirm.id)
+                  : deleteClient(deleteConfirm.id)
+            );
+          }}
+        />
       )}
 
       {/* Toasts */}
-      <div className="fixed bottom-4 right-4 z-[60] space-y-2">
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2"
+      >
         {toasts.map((t) => (
-          <div key={t.id} className={cn("px-4 py-3 rounded-xl shadow-lg text-sm font-medium text-white animate-fade-in", t.type === "success" ? "bg-success" : "bg-danger")}>
-            {t.msg}
+          <div
+            key={t.id}
+            className={cn(
+              "pointer-events-auto flex items-start gap-2.5 rounded-2xl border bg-card px-4 py-3 text-sm font-medium text-foreground shadow-xl animate-fade-in",
+              t.type === "success" ? "border-success/25" : "border-danger/25",
+            )}
+          >
+            {t.type === "success" ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+            )}
+            <span className="leading-relaxed">{t.msg}</span>
           </div>
         ))}
       </div>
