@@ -15,6 +15,7 @@ import {
   type EpodSubmission,
 } from "./tms-epod";
 import { resolveRoutePointSequence, type TmsRoutePointTemperature } from "./tms-point-temperature";
+import { resolveEpodPdfReturnStopId } from "./tms-epod-pdf-route";
 import { slaServiceDate } from "./tms-sla";
 
 export interface EpodSnapshotExportSource {
@@ -41,6 +42,7 @@ export interface EpodSnapshotExport {
   currentByStop: Record<string, EpodSubmission>;
   evidenceBySubmission: Record<string, never[]>;
   pointTemperatures: TmsRoutePointTemperature[];
+  pdfReturnStopId: string | null;
 }
 
 function text(value: unknown, maxLength: number): string | null {
@@ -172,5 +174,6 @@ export function buildEpodSnapshotExport(
     currentByStop: {},
     evidenceBySubmission: {},
     pointTemperatures,
+    pdfReturnStopId: resolveEpodPdfReturnStopId(stops, timeline),
   };
 }

@@ -711,16 +711,18 @@ describe("GET /api/tms/epod/by-task/[taskId]/export", () => {
       currentByStop: {},
       evidenceBySubmission: {},
       pointTemperatures: [],
+      pdfReturnStopId: "stop-kembali",
     } as never);
 
     const response = await exportEpod(new NextRequest("http://localhost/api/tms/epod/by-task/t1/export"), context);
     expect(response.status).toBe(200);
     expect(getAssignmentExportDataMock).toHaveBeenCalledWith("a1", "all");
     const payload = (await response.json()) as {
-      data: { assignment: { status: string; taskStatusRaw: string } };
+      data: { assignment: { status: string; taskStatusRaw: string }; pdfReturnStopId: string | null };
     };
     expect(payload.data.assignment.status).toBe("IN_PROGRESS");
     expect(payload.data.assignment.taskStatusRaw).toBe("ENDED");
+    expect(payload.data.pdfReturnStopId).toBe("stop-kembali");
   });
 
   it("memakai snapshot Live Track saat FO selesai belum punya assignment e-POD", async () => {

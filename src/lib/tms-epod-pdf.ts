@@ -24,6 +24,7 @@ import {
   type EpodSubmission,
 } from "./tms-epod";
 import { wrapTextToWidth } from "./tms-epod-pdf-layout";
+import { summarizeEpodPdfDeliveries } from "./tms-epod-pdf-route";
 import {
   formatCapturedPointTemperature,
   indexPointTemperaturesBySequence,
@@ -67,6 +68,8 @@ export interface EpodAssignmentExportData {
   currentByStop: Record<string, EpodSubmission>;
   evidenceBySubmission: Record<string, EpodExportEvidence[]>;
   pointTemperatures: TmsRoutePointTemperature[];
+  /** Klasifikasi khusus PDF; tidak mengubah stop_type atau progres e-POD sistem. */
+  pdfReturnStopId: string | null;
 }
 
 export async function fetchEpodExportData(taskId: string): Promise<EpodAssignmentExportData> {
@@ -239,7 +242,12 @@ export async function exportEpodPdf(
     currentByStop,
     evidenceBySubmission,
     pointTemperatures,
+    pdfReturnStopId,
   } = data;
+  const returnStopId = stops.some((stop) => stop.id === pdfReturnStopId && stop.stopType === "DELIVERY")
+    ? pdfReturnStopId
+    : null;
+  const routeDeliveries = summarizeEpodPdfDeliveries(stops, currentByStop, returnStopId);
   const temperatureBySequence = indexPointTemperaturesBySequence(pointTemperatures);
   const taskLabel = assignment.taskNumber ?? assignment.taskId;
   const reportComplete = isEpodReportComplete(assignment);
@@ -431,6 +439,7 @@ export async function exportEpodPdf(
       head: [["No", "Titik", "Tipe", "Hasil", "Suhu", "Waktu"]],
       body: stops.map((stop) => {
         const submission = currentByStop[stop.id] ?? null;
+        const isReturn = stop.id === returnStopId;
         const isDelivery = stop.stopType === "DELIVERY";
         const temperature = temperatureBySequence.get(stop.sequence);
         const temperatureLabel = formatCapturedPointTemperature(temperature);
@@ -438,13 +447,13 @@ export async function exportEpodPdf(
           ? isDelivery
             ? submission.result
               ? EPOD_RESULT_LABEL[submission.result]
-              : "-"
+              : isReturn ? "Bukti tersimpan" : "-"
             : "Loading"
-          : "Belum ada";
+          : isReturn ? "-" : "Belum ada";
         return [
           String(stop.sequence),
           stop.pointName ?? "Titik",
-          isDelivery ? "Pengantaran" : "Loading",
+          isReturn ? "Kembali ke awal" : isDelivery ? "Pengantaran" : "Loading",
           result,
           temperature && temperatureLabel ? temperatureLabel : "-",
           submission ? formatDateTime(submission.capturedAtServer) : "-",
@@ -557,10 +566,12 @@ export async function exportEpodPdf(
         ? `${assignment.deliveryDoneCount} dari ${deliveryTotal} titik pengantaran sudah tercatat`
         : "belum ada titik pengantaran yang tercatat";
     panel(
-      "e-POD belum lengkap",
-      hasAnySubmission
-        ? `FO telah selesai, tetapi baru ${progress}. Laporan ini memuat bukti yang tersedia; titik tanpa bukti ditandai "Belum ada bukti e-POD".`
-        : "FO telah selesai, tetapi belum ada bukti e-POD yang tersimpan. Laporan ini hanya memuat informasi rute dan suhu yang tersedia.",
+      "e-POD sistem belum lengkap",
+      returnStopId
+        ? `Menurut sistem, ${progress}. Titik akhir kembali ke lokasi loading awal, tetapi masih tercatat sebagai pengantaran dalam progres sistem. Pengantaran di rute: ${routeDeliveries.done} dari ${routeDeliveries.total} titik memiliki catatan e-POD. Status sistem tidak diubah oleh laporan ini.`
+        : hasAnySubmission
+          ? `FO telah selesai, tetapi baru ${progress}. Laporan ini memuat bukti yang tersedia; titik tanpa bukti ditandai "Belum ada bukti e-POD".`
+          : "FO telah selesai, tetapi belum ada bukti e-POD yang tersimpan. Laporan ini hanya memuat informasi rute dan suhu yang tersedia.",
       { fg: AMBER, bg: AMBER_LIGHT },
     );
   }
@@ -574,9 +585,12 @@ export async function exportEpodPdf(
     ["Peran petugas", assignedRoleLabel ?? "-"],
     ["Status FO", epodTripStatusLabel(assignment.taskStatusRaw)],
     [
-      "Progress e-POD",
+      "Progress e-POD sistem",
       `${assignment.deliveryDoneCount} dari ${deliveryTotal} titik pengantaran`,
     ],
+    ...(returnStopId
+      ? [["Pengantaran di rute", `${routeDeliveries.done} dari ${routeDeliveries.total} titik tercatat e-POD`] as [string, string]]
+      : []),
     ["Jumlah Titik", `${stops.length} titik`],
     [
       "Tanggal operasional",
@@ -596,13 +610,14 @@ export async function exportEpodPdf(
   for (const stop of stops) {
     const submission = currentByStop[stop.id] ?? null;
     const evidence = submission ? evidenceBySubmission[submission.id] ?? [] : [];
-    const isDelivery = stop.stopType === "DELIVERY";
+    const isReturn = stop.id === returnStopId;
+    const isDelivery = stop.stopType === "DELIVERY" && !isReturn;
     const temperature = temperatureBySequence.get(stop.sequence);
     const temperatureLabel = formatCapturedPointTemperature(temperature);
 
     ensure(20);
     const barHeight = 9;
-    const barColor = isDelivery ? BLUE : SLATE;
+    const barColor = isReturn ? GREEN : isDelivery ? BLUE : SLATE;
     doc.setFillColor(barColor[0], barColor[1], barColor[2]);
     doc.roundedRect(margin, y, contentWidth, barHeight, 1.5, 1.5, "F");
     doc.setFillColor(255, 255, 255);
@@ -619,7 +634,7 @@ export async function exportEpodPdf(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
     doc.text(
-      isDelivery ? "PENGANTARAN" : "LOADING",
+      isReturn ? "KEMBALI KE AWAL" : isDelivery ? "PENGANTARAN" : "LOADING",
       margin + contentWidth - 4,
       y + barHeight / 2 + 1.1,
       { align: "right" },
@@ -627,6 +642,13 @@ export async function exportEpodPdf(
     y += barHeight + 4;
 
     panel("Alamat", stop.address ?? "-", { fg: SLATE, bg: SLATE_LIGHT });
+    if (isReturn) {
+      panel(
+        "Titik Kembali",
+        "Titik akhir kembali ke lokasi loading awal. Dalam sistem e-POD, titik ini masih tercatat sebagai pengantaran; laporan tidak mengubah status atau kewajiban bukti di sistem.",
+        { fg: GREEN, bg: GREEN_LIGHT },
+      );
+    }
 
     if (temperature && temperatureLabel) {
       metaGrid([
@@ -636,18 +658,24 @@ export async function exportEpodPdf(
     }
 
     if (!submission) {
-      panel("Status", "Belum ada bukti e-POD untuk titik ini.", { fg: AMBER, bg: AMBER_LIGHT });
+      panel(
+        "Status",
+        isReturn ? "Belum ada bukti yang tersimpan pada titik kembali ini." : "Belum ada bukti e-POD untuk titik ini.",
+        { fg: AMBER, bg: AMBER_LIGHT },
+      );
       y += 3;
       continue;
     }
 
     const pairs: Array<[string, string]> = [];
-    if (isDelivery) {
+    if (isDelivery || (isReturn && (submission.result !== null || submission.recipientName !== null))) {
       pairs.push([
         "Hasil",
         submission.result ? EPOD_RESULT_LABEL[submission.result] : "-",
       ]);
       pairs.push(["Penerima", submission.recipientName ?? "-"]);
+    } else if (isReturn) {
+      pairs.push(["Status", "Bukti tersimpan pada titik kembali"]);
     } else {
       pairs.push(["Status", "Bukti loading terkirim"]);
     }
@@ -705,7 +733,7 @@ export async function exportEpodPdf(
       y += 5;
       await photos(photoItems);
     }
-    if (isDelivery) {
+    if (isDelivery || (isReturn && signatureItem !== null)) {
       ensure(28);
       doc.setFont("helvetica", "bold");
       doc.setFontSize(8.5);

@@ -16,6 +16,7 @@ import {
   type EpodSubmission,
 } from "./tms-epod";
 import { buildEpodSnapshotExport } from "./tms-epod-snapshot-export";
+import { resolveEpodPdfReturnStopId } from "./tms-epod-pdf-route";
 import {
   normalizePointTemperatureList,
   type TmsRoutePointTemperature,
@@ -501,6 +502,8 @@ export interface EpodAssignmentExport extends EpodAssignmentDetail {
   evidenceBySubmission: Record<string, EpodExportEvidence[]>;
   /** Snapshot suhu kendaraan per titik rute (hasil capture otomatis). */
   pointTemperatures: TmsRoutePointTemperature[];
+  /** Penanda presentasi laporan saja; stop_type dan progres sistem tetap asli. */
+  pdfReturnStopId: string | null;
 }
 
 async function loadTaskPointTemperatures(
@@ -558,7 +561,18 @@ export async function getAssignmentExportData(
   }
 
   const pointTemperatures = await loadTaskPointTemperatures(admin, detail.assignment.taskId);
-  return { ...detail, evidenceBySubmission, pointTemperatures };
+  const { data: snapshot, error: snapshotError } = await admin
+    .from("tms_live_track_task_snapshots")
+    .select("timeline")
+    .eq("task_id", detail.assignment.taskId)
+    .maybeSingle();
+  if (snapshotError) throw new Error(snapshotError.message);
+  return {
+    ...detail,
+    evidenceBySubmission,
+    pointTemperatures,
+    pdfReturnStopId: resolveEpodPdfReturnStopId(detail.stops, snapshot?.timeline),
+  };
 }
 
 interface TaskSnapshotExportRow {

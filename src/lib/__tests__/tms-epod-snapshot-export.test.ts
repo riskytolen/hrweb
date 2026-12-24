@@ -86,15 +86,34 @@ describe("buildEpodSnapshotExport", () => {
     expect(result.assignment.taskStatusRaw).toBe("ENDED");
     expect(result.assignment.deliveryDoneCount).toBe(0);
     expect(result.assignment.deliveryTotalCount).toBe(2);
+    expect(result.pdfReturnStopId).toBeNull();
     expect(result.assignment.operationalDate).toBe("2026-12-24");
     expect(result.currentByStop).toEqual({});
     expect(result.evidenceBySubmission).toEqual({});
+  });
+
+  it("menandai END kembali ke loading hanya di data PDF, tanpa mengubah tipe/hitungan sistem", () => {
+    const result = buildEpodSnapshotExport(
+      {
+        ...sourceBase,
+        timeline: [
+          { sequence: 1, pointType: "START", pointId: "p1", addressId: "a1", name: "Gudang" },
+          { sequence: 2, pointType: null, pointId: "p2", addressId: "a2", name: "Toko" },
+          { sequence: 3, pointType: "END", pointId: "p3", addressId: "a1", name: "Gudang" },
+        ],
+      },
+      [],
+    );
+    expect(result.pdfReturnStopId).toBe(result.stops[2].id);
+    expect(result.stops[2].stopType).toBe("DELIVERY");
+    expect(result.assignment.deliveryTotalCount).toBe(2);
   });
 
   it("tidak mengarang stop atau bukti saat timeline kosong", () => {
     const result = buildEpodSnapshotExport({ ...sourceBase, timeline: [] }, []);
     expect(result.stops).toEqual([]);
     expect(result.assignment.deliveryTotalCount).toBe(0);
+    expect(result.pdfReturnStopId).toBeNull();
     expect(result.currentByStop).toEqual({});
     expect(result.evidenceBySubmission).toEqual({});
   });
