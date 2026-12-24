@@ -8,6 +8,8 @@ interface ModalProps {
   children: ReactNode;
   onClose: () => void;
   onEscape?: () => void;
+  /** Cegah penutupan lewat klik backdrop dan Escape, mis. selama proses berjalan. */
+  closeDisabled?: boolean;
   labelledBy: string;
   describedBy?: string;
   panelClassName?: string;
@@ -20,6 +22,7 @@ export default function Modal({
   children,
   onClose,
   onEscape,
+  closeDisabled = false,
   labelledBy,
   describedBy,
   panelClassName,
@@ -27,11 +30,13 @@ export default function Modal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const onEscapeRef = useRef(onEscape);
+  const closeDisabledRef = useRef(closeDisabled);
 
   useEffect(() => {
     onCloseRef.current = onClose;
     onEscapeRef.current = onEscape;
-  }, [onClose, onEscape]);
+    closeDisabledRef.current = closeDisabled;
+  }, [onClose, onEscape, closeDisabled]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -44,6 +49,7 @@ export default function Modal({
         if (event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
+        if (closeDisabledRef.current) return;
         (onEscapeRef.current ?? onCloseRef.current)();
         return;
       }
@@ -98,7 +104,7 @@ export default function Modal({
     <div
       className="fixed inset-0 z-[300] flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-sm sm:p-4"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onCloseRef.current();
+        if (!closeDisabled && event.target === event.currentTarget) onCloseRef.current();
       }}
     >
       <div

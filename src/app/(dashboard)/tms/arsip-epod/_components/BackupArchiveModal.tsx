@@ -60,6 +60,7 @@ export default function BackupArchiveModal({
   const historyScrollRef = useRef(0);
   const isDetail = view.view === "detail";
   const job = view.view === "detail" ? jobs.find((entry) => entry.id === view.jobId) ?? null : null;
+  const processLocked = busyKey !== null || zipProgress !== null || deleteProgress !== null;
 
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true });
@@ -73,7 +74,12 @@ export default function BackupArchiveModal({
   }, [view]);
 
   return (
-    <Modal onClose={onClose} labelledBy={titleId} panelClassName="h-[min(88dvh,780px)] max-w-3xl border-border">
+    <Modal
+      onClose={onClose}
+      closeDisabled={processLocked}
+      labelledBy={titleId}
+      panelClassName="h-[min(88dvh,780px)] max-w-3xl border-border"
+    >
       <div className="h-1.5 shrink-0 bg-gradient-to-r from-primary via-blue-500 to-sky-400" />
 
       <ModalHeader
@@ -84,8 +90,9 @@ export default function BackupArchiveModal({
             <button
               type="button"
               onClick={onBackToHistory}
+              disabled={processLocked}
               aria-label="Kembali ke Riwayat"
-              className="mt-0.5 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/30 hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
+              className="mt-0.5 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/30 hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:pointer-events-none disabled:opacity-40"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="sm:hidden">Riwayat</span>
@@ -139,6 +146,7 @@ export default function BackupArchiveModal({
           ) : undefined
         }
         onClose={onClose}
+        closeDisabled={processLocked}
       />
 
       <ModalBody
