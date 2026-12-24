@@ -4,10 +4,8 @@ import { cn } from "@/lib/utils";
 import {
   AlertTriangle,
   CircleCheckBig,
-  History,
   Package,
   Truck,
-  Undo2,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -96,21 +94,6 @@ export function EpodSentBadge({ className }: { className?: string }) {
   );
 }
 
-/** Penanda bukti lama pada titik kembali yang tetap disimpan sebagai arsip. */
-export function EpodHistoricalBadge({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-full bg-slate-500/10 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-600",
-        className,
-      )}
-    >
-      <History className="h-3 w-3 shrink-0" />
-      Bukti historis
-    </span>
-  );
-}
-
 export function EpodLoadingBadge({ completed, className }: { completed: boolean; className?: string }) {
   return (
     <span
@@ -128,19 +111,16 @@ export function EpodLoadingBadge({ completed, className }: { completed: boolean;
 const STOP_TYPE_LABEL: Record<EpodStopType, string> = {
   LOADING: "Loading",
   DELIVERY: "Pengantaran",
-  RETURN: "Kembali ke awal",
 };
 
 const STOP_TYPE_TONE: Record<EpodStopType, string> = {
   LOADING: "bg-orange-500/10 text-orange-600",
   DELIVERY: "bg-sky-500/10 text-sky-600",
-  RETURN: "bg-slate-500/10 text-slate-600",
 };
 
 const STOP_TYPE_ICON: Record<EpodStopType, LucideIcon> = {
   LOADING: Package,
   DELIVERY: Truck,
-  RETURN: Undo2,
 };
 
 export function EpodStopTypeBadge({

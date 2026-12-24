@@ -432,7 +432,6 @@ export async function exportEpodPdf(
       body: stops.map((stop) => {
         const submission = currentByStop[stop.id] ?? null;
         const isDelivery = stop.stopType === "DELIVERY";
-        const isReturn = stop.stopType === "RETURN";
         const temperature = temperatureBySequence.get(stop.sequence);
         const temperatureLabel = formatCapturedPointTemperature(temperature);
         const result = submission
@@ -440,16 +439,12 @@ export async function exportEpodPdf(
             ? submission.result
               ? EPOD_RESULT_LABEL[submission.result]
               : "-"
-            : isReturn
-              ? "Bukti historis"
-              : "Loading"
-          : isReturn
-            ? "-"
-            : "Belum ada";
+            : "Loading"
+          : "Belum ada";
         return [
           String(stop.sequence),
           stop.pointName ?? "Titik",
-          isDelivery ? "Pengantaran" : isReturn ? "Kembali ke awal" : "Loading",
+          isDelivery ? "Pengantaran" : "Loading",
           result,
           temperature && temperatureLabel ? temperatureLabel : "-",
           submission ? formatDateTime(submission.capturedAtServer) : "-",
@@ -602,13 +597,12 @@ export async function exportEpodPdf(
     const submission = currentByStop[stop.id] ?? null;
     const evidence = submission ? evidenceBySubmission[submission.id] ?? [] : [];
     const isDelivery = stop.stopType === "DELIVERY";
-    const isReturn = stop.stopType === "RETURN";
     const temperature = temperatureBySequence.get(stop.sequence);
     const temperatureLabel = formatCapturedPointTemperature(temperature);
 
     ensure(20);
     const barHeight = 9;
-    const barColor = isDelivery ? BLUE : isReturn ? GREEN : SLATE;
+    const barColor = isDelivery ? BLUE : SLATE;
     doc.setFillColor(barColor[0], barColor[1], barColor[2]);
     doc.roundedRect(margin, y, contentWidth, barHeight, 1.5, 1.5, "F");
     doc.setFillColor(255, 255, 255);
@@ -625,7 +619,7 @@ export async function exportEpodPdf(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
     doc.text(
-      isDelivery ? "PENGANTARAN" : isReturn ? "KEMBALI KE AWAL" : "LOADING",
+      isDelivery ? "PENGANTARAN" : "LOADING",
       margin + contentWidth - 4,
       y + barHeight / 2 + 1.1,
       { align: "right" },
@@ -642,31 +636,13 @@ export async function exportEpodPdf(
     }
 
     if (!submission) {
-      if (isReturn) {
-        panel(
-          "Titik Kembali",
-          "Titik akhir kembali ke lokasi loading awal. Tidak memerlukan bukti e-POD.",
-          { fg: GREEN, bg: GREEN_LIGHT },
-        );
-      } else {
-        panel("Status", "Belum ada bukti e-POD untuk titik ini.", { fg: AMBER, bg: AMBER_LIGHT });
-      }
+      panel("Status", "Belum ada bukti e-POD untuk titik ini.", { fg: AMBER, bg: AMBER_LIGHT });
       y += 3;
       continue;
     }
 
-    if (isReturn) {
-      panel(
-        "Bukti Historis",
-        "Bukti berikut tersimpan pada titik kembali dan tidak dihitung sebagai pengantaran. Bukti tetap ditampilkan untuk kelengkapan arsip.",
-        { fg: SLATE, bg: SLATE_LIGHT },
-      );
-    }
-
-    const hasDeliveryFields =
-      isDelivery || (isReturn && (submission.result !== null || submission.recipientName !== null));
     const pairs: Array<[string, string]> = [];
-    if (hasDeliveryFields) {
+    if (isDelivery) {
       pairs.push([
         "Hasil",
         submission.result ? EPOD_RESULT_LABEL[submission.result] : "-",
@@ -685,7 +661,7 @@ export async function exportEpodPdf(
     }
     metaGrid(pairs);
 
-    if (hasDeliveryFields && submission.result) {
+    if (isDelivery && submission.result) {
       badge(
         EPOD_RESULT_LABEL[submission.result],
         margin,
@@ -729,7 +705,7 @@ export async function exportEpodPdf(
       y += 5;
       await photos(photoItems);
     }
-    if (isDelivery || (isReturn && signatureItem !== null)) {
+    if (isDelivery) {
       ensure(28);
       doc.setFont("helvetica", "bold");
       doc.setFontSize(8.5);

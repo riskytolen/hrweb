@@ -12,7 +12,6 @@ import {
   normalizeEpodStop,
   normalizeEpodSubmission,
   resolveEpodLifecycleBucket,
-  resolveEpodStopType,
   resolveLoadingStopSequence,
   validateEpodSubmission,
   TMS_EPOD_GEOFENCE_METERS,
@@ -71,108 +70,6 @@ describe("resolveLoadingStopSequence", () => {
   });
 });
 
-describe("resolveEpodStopType", () => {
-  const loading = point({
-    sequence: 1,
-    pointType: "START",
-    addressId: "154634",
-    name: "Gudang Tuku Sawangan",
-    latitude: -6.376188335,
-    longitude: 106.746121525,
-  });
-  const delivery = point({
-    sequence: 2,
-    pointType: "DEFAULT",
-    addressId: "30533",
-    name: "Toko Kopi Tuku Cempaka Putih",
-    latitude: -6.17664167,
-    longitude: 106.874201645,
-  });
-
-  it("mengklasifikasikan titik END terakhir di alamat loading sebagai RETURN", () => {
-    const points = [
-      loading,
-      delivery,
-      point({
-        sequence: 7,
-        pointType: "END",
-        pointId: "point-return-berbeda",
-        addressId: "154634",
-        name: "Gudang Tuku Sawangan",
-        latitude: -6.376188335,
-        longitude: 106.746121525,
-      }),
-    ];
-    expect(points.map((_, index) => resolveEpodStopType(points, index))).toEqual([
-      "LOADING",
-      "DELIVERY",
-      "RETURN",
-    ]);
-  });
-
-  it("tidak mengklasifikasikan pengantaran bernama sama tanpa tipe END sebagai RETURN", () => {
-    const points = [
-      loading,
-      delivery,
-      point({
-        sequence: 7,
-        pointType: "DEFAULT",
-        addressId: "154634",
-        name: "Gudang Tuku Sawangan",
-        latitude: -6.376188335,
-        longitude: 106.746121525,
-      }),
-    ];
-    expect(resolveEpodStopType(points, 2)).toBe("DELIVERY");
-  });
-
-  it("tidak mengklasifikasikan END dengan ID alamat berbeda sebagai RETURN", () => {
-    const points = [
-      loading,
-      delivery,
-      point({
-        sequence: 7,
-        pointType: "END",
-        addressId: "999999",
-        name: "Gudang Tuku Sawangan",
-        latitude: -6.376188335,
-        longitude: 106.746121525,
-      }),
-    ];
-    expect(resolveEpodStopType(points, 2)).toBe("DELIVERY");
-  });
-
-  it("memakai koordinat sebagai fallback bila ID alamat tidak tersedia", () => {
-    const points = [
-      point({
-        sequence: 1,
-        pointType: "START",
-        name: "Gudang",
-        latitude: -6.376188335,
-        longitude: 106.746121525,
-      }),
-      point({ sequence: 2, addressId: "a2", latitude: -6.18, longitude: 106.87 }),
-      point({
-        sequence: 3,
-        pointType: "END",
-        name: "Gudang",
-        latitude: -6.37619,
-        longitude: 106.74613,
-      }),
-    ];
-    expect(resolveEpodStopType(points, 2)).toBe("RETURN");
-  });
-
-  it("tidak mengklasifikasikan END yang bukan titik terakhir sebagai RETURN", () => {
-    const points = [
-      loading,
-      point({ sequence: 2, pointType: "END", addressId: "154634" }),
-      delivery,
-    ];
-    expect(resolveEpodStopType(points, 1)).toBe("DELIVERY");
-  });
-});
-
 describe("haversineMeters", () => {
   it("nol untuk koordinat yang sama", () => {
     expect(haversineMeters(-6.2, 106.8, -6.2, 106.8)).toBe(0);
@@ -202,12 +99,6 @@ function validInput(overrides: Partial<EpodSubmissionInput> = {}): EpodSubmissio
 describe("validateEpodSubmission", () => {
   it("menerima input pengiriman yang lengkap", () => {
     expect(validateEpodSubmission(validInput())).toBeNull();
-  });
-
-  it("menolak pengiriman bukti pada titik kembali", () => {
-    expect(validateEpodSubmission(validInput({ stopType: "RETURN" }))).toContain(
-      "Titik kembali",
-    );
   });
 
   it("menolak jumlah foto di luar 1-5", () => {
@@ -382,9 +273,6 @@ describe("normalizer baris database", () => {
     expect(stop?.sequence).toBe(2);
     expect(stop?.vendorPointId).toBe("p1");
     expect(stop?.vendorAddressId).toBe("ad1");
-    expect(
-      normalizeEpodStop({ id: "s2", assignment_id: "a1", stop_type: "RETURN" })?.stopType,
-    ).toBe("RETURN");
   });
 
   it("menormalisasi submission termasuk status purged", () => {

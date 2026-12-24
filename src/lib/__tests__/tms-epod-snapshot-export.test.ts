@@ -49,9 +49,9 @@ describe("buildEpodSnapshotExport", () => {
           },
           {
             sequence: 3,
-            pointType: "END",
+            pointType: null,
             pointId: "p3",
-            addressId: "a1",
+            addressId: "a3",
             name: "Gudang Tuku Sawangan",
             address: "Jalan Raya Cinangka, Kedaung, Sawangan, Depok, Jawa Barat, 16517, Indonesia",
             latitude: -6.376188335,
@@ -78,44 +78,17 @@ describe("buildEpodSnapshotExport", () => {
     });
     expect(result.stops[2]).toMatchObject({
       sequence: 3,
-      stopType: "RETURN",
+      stopType: "DELIVERY",
       pointName: "Gudang Tuku Sawangan",
     });
 
     expect(result.assignment.status).toBe("OPEN");
     expect(result.assignment.taskStatusRaw).toBe("ENDED");
     expect(result.assignment.deliveryDoneCount).toBe(0);
-    expect(result.assignment.deliveryTotalCount).toBe(1);
+    expect(result.assignment.deliveryTotalCount).toBe(2);
     expect(result.assignment.operationalDate).toBe("2026-12-24");
     expect(result.currentByStop).toEqual({});
     expect(result.evidenceBySubmission).toEqual({});
-  });
-
-  it("tidak menganggap titik END di alamat berbeda sebagai titik kembali", () => {
-    const result = buildEpodSnapshotExport(
-      {
-        ...sourceBase,
-        timeline: [
-          { sequence: 1, pointType: "START", addressId: "a1", name: "Gudang A" },
-          { sequence: 2, pointType: "DEFAULT", addressId: "a2", name: "Toko B" },
-          {
-            sequence: 3,
-            pointType: "END",
-            addressId: "a3",
-            name: "Gudang Tujuan Lain",
-            latitude: -6.376188335,
-            longitude: 106.746121525,
-          },
-        ],
-      },
-      [],
-    );
-    expect(result.stops.map((stop) => stop.stopType)).toEqual([
-      "LOADING",
-      "DELIVERY",
-      "DELIVERY",
-    ]);
-    expect(result.assignment.deliveryTotalCount).toBe(2);
   });
 
   it("tidak mengarang stop atau bukti saat timeline kosong", () => {

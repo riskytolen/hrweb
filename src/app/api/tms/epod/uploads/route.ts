@@ -60,9 +60,6 @@ export async function POST(request: Request) {
     if (detail.assignment.status === "CANCELLED") {
       return epodError("Assignment e-POD sudah dibatalkan.", 400);
     }
-    if (detail.stop.stopType === "RETURN") {
-      return epodError("Titik kembali ke lokasi awal tidak memerlukan bukti e-POD.", 400);
-    }
 
     const extension = EXTENSION_BY_MIME[mimeType] ?? "jpg";
     const objectPath = `assignments/${detail.assignment.id}/stops/${stopId}/${crypto.randomUUID()}.${extension}`;

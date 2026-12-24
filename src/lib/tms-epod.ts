@@ -21,7 +21,7 @@ export const TMS_EPOD_GEOFENCE_METERS = 500;
 export const TMS_EPOD_RETENTION_MONTHS = 3;
 export const TMS_EPOD_ALLOWED_MIME = ["image/jpeg", "image/jpg", "image/png", "image/webp"] as const;
 
-export type EpodStopType = "LOADING" | "DELIVERY" | "RETURN";
+export type EpodStopType = "LOADING" | "DELIVERY";
 export type EpodAssignmentStatus = "OPEN" | "CLAIMED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
 export type EpodLoadingStatus = "PENDING_LOADING" | "LOADING_COMPLETED";
 export type EpodDeliveryResult = "DELIVERED" | "PARTIAL" | "REJECTED";
@@ -295,14 +295,11 @@ export function normalizeEpodStop(raw: unknown): EpodStop | null {
   const id = toStr(pick(source, "id"), 60);
   const assignmentId = toStr(pick(source, "assignment_id", "assignmentId"), 60);
   if (!id || !assignmentId) return null;
-  const rawStopType = toStr(pick(source, "stop_type", "stopType"), 20)?.toUpperCase() ?? "";
-  const stopType: EpodStopType =
-    rawStopType === "LOADING" || rawStopType === "RETURN" ? rawStopType : "DELIVERY";
   return {
     id,
     assignmentId,
     sequence: toInt(pick(source, "stop_sequence", "sequence")),
-    stopType,
+    stopType: toStr(pick(source, "stop_type", "stopType"), 20) === "LOADING" ? "LOADING" : "DELIVERY",
     vendorPointId: toStr(pick(source, "vendor_point_id", "vendorPointId"), 100),
     vendorAddressId: toStr(pick(source, "vendor_address_id", "vendorAddressId"), 100),
     pointName: toStr(pick(source, "point_name", "pointName"), 200),
@@ -426,61 +423,6 @@ export function resolveLoadingStopSequence(points: FleetTaskTimelinePoint[]): nu
   return resolveRoutePointSequence(points[index], index);
 }
 
-/** Toleransi koordinat titik kembali bila ID alamat vendor tidak tersedia. */
-export const TMS_EPOD_RETURN_LOCATION_METERS = 25;
-
-function sameReturnLocation(
-  loading: FleetTaskTimelinePoint,
-  point: FleetTaskTimelinePoint,
-): boolean {
-  const loadingAddressId = (loading.addressId ?? "").trim();
-  const pointAddressId = (point.addressId ?? "").trim();
-  if (loadingAddressId && pointAddressId) {
-    return loadingAddressId === pointAddressId;
-  }
-
-  const validCoordinates = (candidate: FleetTaskTimelinePoint) =>
-    candidate.latitude !== null &&
-    candidate.longitude !== null &&
-    !(candidate.latitude === 0 && candidate.longitude === 0);
-  if (!validCoordinates(loading) || !validCoordinates(point)) return false;
-  return (
-    haversineMeters(
-      loading.latitude as number,
-      loading.longitude as number,
-      point.latitude as number,
-      point.longitude as number,
-    ) <= TMS_EPOD_RETURN_LOCATION_METERS
-  );
-}
-
-/**
- * Klasifikasi satu titik rute e-POD:
- * - Titik loading: titik `START` (atau titik pertama bila vendor tidak mengirim START).
- * - Titik kembali: titik TERAKHIR yang bertipe `END` dan lokasinya sama dengan
- *   titik loading. Kecocokan memakai ID alamat vendor; koordinat hanya dipakai
- *   sebagai fallback bila ID alamat tidak tersedia. Nama yang sama saja tidak cukup.
- * - Selebihnya adalah titik pengantaran.
- */
-export function resolveEpodStopType(
-  points: FleetTaskTimelinePoint[],
-  index: number,
-): EpodStopType {
-  if (index < 0 || index >= points.length) return "DELIVERY";
-  const startIndex = points.findIndex((point) => (point.pointType ?? "").trim().toUpperCase() === "START");
-  const loadingIndex = startIndex >= 0 ? startIndex : 0;
-  if (index === loadingIndex) return "LOADING";
-
-  if (points.length > 1 && index === points.length - 1) {
-    const point = points[index];
-    const pointType = (point.pointType ?? "").trim().toUpperCase();
-    if (pointType === "END" && sameReturnLocation(points[loadingIndex], point)) {
-      return "RETURN";
-    }
-  }
-  return "DELIVERY";
-}
-
 /** Jarak Haversine dalam meter. */
 export function haversineMeters(
   lat1: number,
@@ -513,9 +455,6 @@ export interface EpodSubmissionInput {
 
 /** Validasi bersama client & server. Mengembalikan pesan error atau null. */
 export function validateEpodSubmission(input: EpodSubmissionInput): string | null {
-  if (input.stopType === "RETURN") {
-    return "Titik kembali ke lokasi awal tidak memerlukan bukti e-POD.";
-  }
   if (input.photoCount < TMS_EPOD_MIN_PHOTOS || input.photoCount > TMS_EPOD_MAX_PHOTOS) {
     return `Jumlah foto harus ${TMS_EPOD_MIN_PHOTOS} sampai ${TMS_EPOD_MAX_PHOTOS}.`;
   }

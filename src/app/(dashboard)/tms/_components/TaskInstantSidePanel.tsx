@@ -314,9 +314,6 @@ function normalizeEpodTaskSummary(value: unknown): EpodTaskSummaryData | null {
 
 /** Label ringkas e-POD untuk satu titik. */
 function epodPointLabel(state: EpodPointState): { text: string; tone: string } {
-  if (state.stopType === "RETURN") {
-    return { text: "Kembali ke awal", tone: "bg-slate-500/10 text-slate-600" };
-  }
   if (state.stopType === "LOADING") {
     return state.submission
       ? { text: "Loading selesai", tone: "bg-emerald-500/10 text-emerald-600" }
@@ -522,15 +519,7 @@ function RoutePointList({
                         type="button"
                         onClick={() => setExpandedStopId(expanded ? null : epodState.stopId)}
                         aria-expanded={expanded}
-                        title={
-                          epodState.stopType === "RETURN"
-                            ? expanded
-                              ? "Tutup bukti historis"
-                              : "Lihat bukti historis"
-                            : expanded
-                              ? "Tutup detail e-POD"
-                              : "Lihat detail e-POD"
-                        }
+                        title={expanded ? "Tutup detail e-POD" : "Lihat detail e-POD"}
                         className={cn(
                           "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold transition-colors",
                           label.tone,

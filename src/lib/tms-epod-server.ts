@@ -7,7 +7,7 @@ import { normalizeFleetTaskInstantItem, type FleetTaskInstantItem } from "./flee
 import { resolveRoutePointSequence } from "./tms-point-temperature";
 import {
   normalizeEpodAssignment,
-  resolveEpodStopType,
+  resolveLoadingStopSequence,
   TMS_EPOD_BUCKET,
   TMS_EPOD_RETENTION_MONTHS,
   type EpodAssignment,
@@ -149,12 +149,13 @@ async function recomputeAssignment(
 }
 
 function stopRows(assignmentId: string, task: FleetTaskInstantItem) {
+  const loadingSequence = resolveLoadingStopSequence(task.timeline);
   return task.timeline.map((point, index) => {
     const sequence = resolveRoutePointSequence(point, index);
     return {
       assignment_id: assignmentId,
       stop_sequence: sequence,
-      stop_type: resolveEpodStopType(task.timeline, index),
+      stop_type: sequence === loadingSequence ? "LOADING" : "DELIVERY",
       vendor_point_id: point.pointId,
       vendor_address_id: point.addressId,
       point_name: point.name,

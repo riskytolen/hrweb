@@ -45,7 +45,6 @@ import {
 } from "@/lib/tms-epod";
 import {
   EpodAssignmentBadge,
-  EpodHistoricalBadge,
   EpodLoadingBadge,
   EpodResultBadge,
   EpodSentBadge,
@@ -799,8 +798,6 @@ function StopSubmissionForm({
     stop.id,
   ]);
 
-  if (stop.stopType === "RETURN") return null;
-
   if (isDelivery && !loadingCompleted) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-muted/40 p-3 text-[11px] text-muted-foreground">
@@ -1009,7 +1006,7 @@ function EpodProgressStepper({
     },
     {
       label: "Selesai",
-      caption: "Pengantaran selesai",
+      caption: "Semua bukti lengkap",
       state: completed ? "done" : "pending",
     },
   ];
@@ -1215,7 +1212,6 @@ export default function EpodStopPanel({
   // Titik yang dipilih untuk ditampilkan di kolom kanan.
   const selectedStop = selectedStopId ? stops.find((stop) => stop.id === selectedStopId) ?? null : null;
   const selectedSubmission = selectedStop ? currentByStop[selectedStop.id] ?? null : null;
-  const selectedIsReturn = selectedStop?.stopType === "RETURN";
   const selectedLockedDelivery = selectedStop?.stopType === "DELIVERY" && !loadingCompleted;
 
   return (
@@ -1336,10 +1332,10 @@ export default function EpodStopPanel({
           {/* Daftar Titik */}
           <section className="rounded-2xl border border-border bg-card p-5">
             <h2 className="flex items-center gap-2 text-sm font-bold text-foreground">
-              <MapPin className="h-4 w-4 text-muted-foreground" /> Daftar Titik Rute ({stops.length})
+              <MapPin className="h-4 w-4 text-muted-foreground" /> Daftar Titik Pengiriman ({stops.length})
             </h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Urutan perjalanan sesuai rute yang telah ditentukan
+              Urutan pengiriman sesuai rute yang telah ditentukan
             </p>
 
             <ol className="mt-4 space-y-2.5">
@@ -1347,7 +1343,6 @@ export default function EpodStopPanel({
                 const current = currentByStop[stop.id];
                 const selected = selectedStopId === stop.id;
                 const isLoading = stop.stopType === "LOADING";
-                const isReturn = stop.stopType === "RETURN";
                 return (
                   <li
                     key={stop.id}
@@ -1374,9 +1369,8 @@ export default function EpodStopPanel({
                             {stop.pointName ?? "Titik"}
                           </span>
                           <EpodStopTypeBadge stopType={stop.stopType} />
-                          {!isReturn && current?.result && <EpodResultBadge result={current.result} />}
+                          {current?.result && <EpodResultBadge result={current.result} />}
                           {isLoading && current && <EpodSentBadge />}
-                          {isReturn && current && <EpodHistoricalBadge />}
                         </span>
                         {stop.address && (
                           <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -1390,12 +1384,6 @@ export default function EpodStopPanel({
                           <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                             <Package className="h-3 w-3 shrink-0" />
                             Titik awal · Proses loading barang dari gudang
-                          </span>
-                        )}
-                        {isReturn && (
-                          <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                            <Undo2 className="h-3 w-3 shrink-0" />
-                            Titik akhir · Kembali ke lokasi loading awal
                           </span>
                         )}
                       </span>
@@ -1470,11 +1458,8 @@ export default function EpodStopPanel({
                   </p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     <EpodStopTypeBadge stopType={selectedStop.stopType} />
-                    {!selectedIsReturn && selectedSubmission?.result && (
-                      <EpodResultBadge result={selectedSubmission.result} />
-                    )}
+                    {selectedSubmission?.result && <EpodResultBadge result={selectedSubmission.result} />}
                     {selectedStop.stopType === "LOADING" && selectedSubmission && <EpodSentBadge />}
-                    {selectedIsReturn && selectedSubmission && <EpodHistoricalBadge />}
                   </div>
                   {selectedStop.address && (
                     <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-muted-foreground">
@@ -1494,31 +1479,12 @@ export default function EpodStopPanel({
               </div>
 
               <div className="mt-4 space-y-3">
-                {selectedIsReturn ? (
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-[11px] leading-relaxed text-muted-foreground">
-                    <p className="flex items-center gap-1.5 font-semibold text-foreground">
-                      <Undo2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                      Titik akhir · Kembali ke lokasi loading awal
-                    </p>
-                    <p className="mt-1">
-                      Titik ini tidak memerlukan bukti e-POD dan tidak dihitung sebagai pengantaran.
-                    </p>
-                    {selectedSubmission && (
-                      <p className="mt-1">
-                        Bukti yang pernah dikirim di titik ini tetap disimpan dan ditampilkan sebagai
-                        bukti historis.
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  canManage &&
-                  assignment.status !== "CANCELLED" && (
-                    <StopSubmissionForm
-                      stop={selectedStop}
-                      loadingCompleted={loadingCompleted}
-                      onSubmitted={refreshAll}
-                    />
-                  )
+                {canManage && assignment.status !== "CANCELLED" && (
+                  <StopSubmissionForm
+                    stop={selectedStop}
+                    loadingCompleted={loadingCompleted}
+                    onSubmitted={refreshAll}
+                  />
                 )}
                 {!canManage && selectedLockedDelivery && (
                   <p className="text-[11px] text-muted-foreground">

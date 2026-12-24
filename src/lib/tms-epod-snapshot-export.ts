@@ -9,7 +9,7 @@
 
 import type { FleetTaskTimelinePoint } from "./fleet-task-track";
 import {
-  resolveEpodStopType,
+  resolveLoadingStopSequence,
   type EpodAssignment,
   type EpodStop,
   type EpodSubmission,
@@ -110,6 +110,7 @@ export function buildEpodSnapshotExport(
   pointTemperatures: TmsRoutePointTemperature[],
 ): EpodSnapshotExport {
   const timeline = normalizeSnapshotTimeline(source.timeline);
+  const loadingSequence = resolveLoadingStopSequence(timeline);
   const assignmentId = `snapshot:${source.taskId}`;
   const stops: EpodStop[] = timeline.map((point, index) => {
     const sequence = resolveRoutePointSequence(point, index);
@@ -117,7 +118,7 @@ export function buildEpodSnapshotExport(
       id: `snapshot:${source.taskId}:${sequence}:${index + 1}`,
       assignmentId,
       sequence,
-      stopType: resolveEpodStopType(timeline, index),
+      stopType: sequence === loadingSequence ? "LOADING" : "DELIVERY",
       vendorPointId: point.pointId,
       vendorAddressId: point.addressId,
       pointName: point.name,
