@@ -85,6 +85,9 @@ export async function POST(
     if (detail.assignment.status === "CANCELLED") {
       return epodError("Assignment e-POD sudah dibatalkan.", 400);
     }
+    if (detail.stop.stopType === "RETURN") {
+      return epodError("Titik kembali ke lokasi awal tidak memerlukan bukti e-POD.", 400);
+    }
 
     const distanceMeters =
       latitude !== null &&

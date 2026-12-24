@@ -179,6 +179,41 @@ describe("syncActiveEpodAssignments", () => {
     });
   });
 
+  it("mengklasifikasikan titik END terakhir di lokasi loading sebagai RETURN", async () => {
+    const store = captured();
+    installAdminMock({ captured: store });
+    fetchListMock.mockImplementation(async (query = {}) =>
+      query.status === "STARTED"
+        ? {
+            items: [
+              {
+                ...RAW_STARTED_TASK,
+                timeline_route: [
+                  RAW_STARTED_TASK.timeline_route[0],
+                  RAW_STARTED_TASK.timeline_route[1],
+                  {
+                    id: "p3",
+                    point_type: "END",
+                    plan_sequence: 3,
+                    address: { id: "a1", name: "Gudang", full_name: "Jl. Gudang" },
+                  },
+                ],
+              },
+            ],
+            total: 1,
+            page: 1,
+            counts: null,
+          }
+        : { items: [], total: 0, page: 1, counts: null },
+    );
+
+    const summary = await syncActiveEpodAssignments(Date.now());
+
+    expect(summary.assignmentsCreated).toBe(1);
+    const stops = store.upserts.find((entry) => entry.table === "tms_epod_stops");
+    expect(stops?.rows.map((row) => row.stop_type)).toEqual(["LOADING", "DELIVERY", "RETURN"]);
+  });
+
   it("memperbarui assignment tanpa menimpa snapshot_at dan menyegarkan jumlah titik", async () => {
     const store = captured();
     installAdminMock({

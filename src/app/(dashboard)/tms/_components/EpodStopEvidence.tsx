@@ -72,6 +72,13 @@ export default function EpodStopEvidence({
   const [open, setOpen] = useState(defaultOpen);
   const photoCount = submissions.reduce((total, entry) => total + entry.photos.length, 0);
   const isLoading = stop.stopType === "LOADING";
+  const isReturn = stop.stopType === "RETURN";
+  const typeLabel = isLoading ? "Loading" : isReturn ? "Kembali ke awal" : "Pengantaran";
+  const typeTone = isLoading
+    ? "bg-primary/10 text-primary"
+    : isReturn
+      ? "bg-slate-500/10 text-slate-600"
+      : "bg-success-light text-success";
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
@@ -84,7 +91,7 @@ export default function EpodStopEvidence({
         <span
           className={cn(
             "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[11px] font-bold",
-            isLoading ? "bg-primary/10 text-primary" : "bg-success-light text-success",
+            typeTone,
           )}
         >
           {stop.sequence}
@@ -94,10 +101,10 @@ export default function EpodStopEvidence({
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
-                isLoading ? "bg-primary/10 text-primary" : "bg-success-light text-success",
+                typeTone,
               )}
             >
-              {isLoading ? "Loading" : "Pengantaran"} #{stop.sequence}
+              {typeLabel} #{stop.sequence}
             </span>
             <span className="text-sm font-bold leading-snug text-foreground">
               {stop.pointName || "Titik tanpa nama"}
@@ -123,7 +130,11 @@ export default function EpodStopEvidence({
           <EpodSubmissionVersions
             submissions={submissions}
             onSelectEvidence={onSelectEvidence}
-            emptyMessage="Belum ada submission untuk titik ini."
+            emptyMessage={
+              isReturn
+                ? "Titik kembali tidak memerlukan bukti e-POD."
+                : "Belum ada submission untuk titik ini."
+            }
           />
         </div>
       )}

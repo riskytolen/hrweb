@@ -1424,7 +1424,7 @@ export async function searchArchiveAssignments(
     let bytesTotal = 0;
     let bytesArchived = 0;
     for (const stop of stops) {
-      if (stop.stop_type === "DELIVERY" || stops.length === 1) {
+      if (stop.stop_type === "DELIVERY" || (stops.length === 1 && stop.stop_type !== "RETURN")) {
         const point = str(stop.point_name) ?? str(stop.address);
         if (point) destinations.add(point);
       }

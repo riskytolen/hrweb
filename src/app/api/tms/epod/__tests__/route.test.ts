@@ -307,6 +307,23 @@ describe("POST /api/tms/epod/uploads", () => {
       { upsert: false },
     );
   });
+
+  it("menolak unggahan bukti baru pada titik kembali", async () => {
+    mockProfile(["tms.epod.manage"]);
+    getStopDetailMock.mockResolvedValue({
+      stop: { id: "s-return", assignmentId: "a1", stopType: "RETURN" },
+      assignment: { id: "a1", status: "COMPLETED" },
+      submissions: [],
+    } as never);
+
+    const response = await createUpload(
+      uploadRequest({ stopId: "s-return", mimeType: "image/jpeg", sizeBytes: 1000 }),
+    );
+    expect(response.status).toBe(400);
+    const payload = (await response.json()) as { error: string };
+    expect(payload.error).toContain("Titik kembali");
+    expect(createAdminMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/tms/epod/stops/[stopId]/submissions", () => {
@@ -420,6 +437,30 @@ describe("POST /api/tms/epod/stops/[stopId]/submissions", () => {
         ]),
       }),
     );
+  });
+
+  it("menolak pengiriman bukti baru pada titik kembali", async () => {
+    mockProfile(["tms.epod.manage"]);
+    getStopDetailMock.mockResolvedValue({
+      ...deliveryStop,
+      stop: { ...deliveryStop.stop, stopType: "RETURN" },
+    } as never);
+
+    const response = await submitStop(
+      submitRequest({
+        result: "DELIVERED",
+        recipientName: "Budi",
+        latitude: -6.2,
+        longitude: 106.8,
+        evidence: [{ path: "a/b.jpg", evidenceType: "PHOTO" }],
+      }),
+      context,
+    );
+
+    expect(response.status).toBe(400);
+    const payload = (await response.json()) as { error: string };
+    expect(payload.error).toContain("Titik kembali");
+    expect(createAdminMock).not.toHaveBeenCalled();
   });
 });
 
