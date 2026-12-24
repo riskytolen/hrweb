@@ -51,9 +51,11 @@ import {
   type EpodStopType,
   type EpodSubmission,
 } from "@/lib/tms-epod";
+import type { EpodExportProgress } from "@/lib/tms-epod-pdf";
 import TaskRouteMap from "./TaskRouteMap";
 import TaskStatusBadge from "./TaskStatusBadge";
 import EpodEvidenceGallery from "./EpodEvidenceGallery";
+import EpodExportLoadingModal from "./EpodExportLoadingModal";
 
 interface TaskDetailApiResponse {
   data?: unknown;
@@ -567,6 +569,7 @@ export default function TaskInstantSidePanel({ item, onBack }: TaskInstantSidePa
   // sempat tampil saat task berganti.
   const [epodData, setEpodData] = useState<{ taskId: string; summary: EpodTaskSummaryData | null } | null>(null);
   const [exportingEpod, setExportingEpod] = useState(false);
+  const [exportProgress, setExportProgress] = useState<EpodExportProgress | null>(null);
   const [epodExportError, setEpodExportError] = useState<string | null>(null);
   // Jejak historis dari track endpoint (bila actual_trip tidak tersedia).
   const [historyTrail, setHistoryTrail] = useState<LatLng[]>([]);
@@ -781,13 +784,15 @@ export default function TaskInstantSidePanel({ item, onBack }: TaskInstantSidePa
     if (!taskId) return;
     setExportingEpod(true);
     setEpodExportError(null);
+    setExportProgress({ percent: 4, label: "Memulai ekspor laporan..." });
     try {
       const { exportEpodPdf } = await import("@/lib/tms-epod-pdf");
-      await exportEpodPdf(taskId);
+      await exportEpodPdf(taskId, { onProgress: setExportProgress });
     } catch (caught) {
       setEpodExportError(caught instanceof Error ? caught.message : "Gagal membuat laporan PDF e-POD.");
     } finally {
       setExportingEpod(false);
+      setExportProgress(null);
     }
   }, [item?.id]);
 
@@ -1469,6 +1474,12 @@ export default function TaskInstantSidePanel({ item, onBack }: TaskInstantSidePa
           Memuat detail task…
         </div>
       )}
+
+      <EpodExportLoadingModal
+        open={exportingEpod}
+        taskLabel={shown?.number ?? item?.id ?? null}
+        progress={exportProgress}
+      />
     </div>
   );
 }

@@ -187,8 +187,36 @@ function resultTone(result: EpodDeliveryResult): BadgeTone {
   }
 }
 
-export async function exportEpodPdf(taskId: string): Promise<void> {
+export interface EpodExportProgress {
+  percent: number;
+  label: string;
+}
+
+export interface EpodExportOptions {
+  /** Dipanggil berkala agar UI dapat menampilkan progres pembuatan PDF. */
+  onProgress?: (progress: EpodExportProgress) => void;
+}
+
+function clampProgress(percent: number): number {
+  if (!Number.isFinite(percent)) return 0;
+  return Math.max(0, Math.min(100, Math.round(percent)));
+}
+
+export async function exportEpodPdf(
+  taskId: string,
+  options: EpodExportOptions = {},
+): Promise<void> {
+  const reportProgress = (percent: number, label: string) => {
+    try {
+      options.onProgress?.({ percent: clampProgress(percent), label });
+    } catch {
+      // Kegagalan callback progres tidak boleh menggagalkan pembuatan PDF.
+    }
+  };
+
+  reportProgress(6, "Mengambil data laporan...");
   const data = await fetchEpodExportData(taskId);
+  reportProgress(24, "Menyiapkan mesin PDF...");
   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
     import("jspdf"),
     import("jspdf-autotable"),
@@ -220,9 +248,17 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
     assignment.deliveryTotalCount,
     stops.filter((stop) => stop.stopType === "DELIVERY").length,
   );
+  const expectedPhotoCount = Object.values(evidenceBySubmission)
+    .flat()
+    .filter(
+      (item) => item.signedUrl && (item.evidenceType ?? "PHOTO") === "PHOTO",
+    ).length;
+  let processedPhotoCount = 0;
 
+  reportProgress(36, "Menyiapkan format laporan...");
   // Logo di-downscale agar PDF tidak menggembung (aset sumber beresolusi besar).
   const logo = await loadDownscaledLogoDataUrl("/jamslogistics.png");
+  reportProgress(44, "Menyusun halaman laporan...");
 
   const drawHeader = () => {
     if (logo) {
@@ -429,11 +465,23 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
   const photos = async (evidence: EpodExportEvidence[]) => {
     const usable = evidence.filter((item) => item.signedUrl && (item.evidenceType ?? "PHOTO") === "PHOTO");
     if (usable.length === 0) return;
+    const photoTotal = Math.max(1, expectedPhotoCount);
+    const beforePercent = 46 + Math.round((processedPhotoCount / photoTotal) * 38);
+    reportProgress(
+      beforePercent,
+      `Memuat foto bukti (${processedPhotoCount}/${expectedPhotoCount})...`,
+    );
     const gap = 5;
     const boxW = (contentWidth - gap) / PHOTOS_PER_ROW;
     const boxH = boxW * 0.74;
     const rendered = await Promise.all(
       usable.map((item) => toJpegImage(item.signedUrl as string)),
+    );
+    processedPhotoCount += usable.length;
+    const afterPercent = 46 + Math.round((processedPhotoCount / photoTotal) * 38);
+    reportProgress(
+      afterPercent,
+      `Menyisipkan foto bukti (${processedPhotoCount}/${expectedPhotoCount})...`,
     );
 
     for (let index = 0; index < usable.length; index += PHOTOS_PER_ROW) {
@@ -698,6 +746,8 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
     y += 4;
   }
 
+  reportProgress(90, "Merapikan tampilan laporan...");
+
   // ─── Footer semua halaman ───
   const printedAt = formatDateTime(new Date().toISOString());
   const totalPages = doc.getNumberOfPages();
@@ -718,6 +768,7 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
     });
   }
 
+  reportProgress(97, "Menyimpan file PDF...");
   const safeNumber = taskLabel.replace(/[^\w-]+/g, "_");
   doc.save(`e-POD_${safeNumber}_${new Date().toISOString().slice(0, 10)}.pdf`);
 }

@@ -51,6 +51,8 @@ import {
   EpodStopTypeBadge,
 } from "./EpodStatusBadge";
 import EpodEvidenceGallery from "./EpodEvidenceGallery";
+import EpodExportLoadingModal from "./EpodExportLoadingModal";
+import type { EpodExportProgress } from "@/lib/tms-epod-pdf";
 
 interface AssignmentDetail {
   assignment: EpodAssignment;
@@ -1070,6 +1072,7 @@ export default function EpodStopPanel({
   const [cancelling, setCancelling] = useState(false);
   const [reverting, setReverting] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportProgress, setExportProgress] = useState<EpodExportProgress | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const detailCardRef = useRef<HTMLDivElement | null>(null);
 
@@ -1158,13 +1161,15 @@ export default function EpodStopPanel({
     if (!taskId) return;
     setExportingPdf(true);
     setPdfError(null);
+    setExportProgress({ percent: 4, label: "Memulai ekspor laporan..." });
     try {
       const { exportEpodPdf } = await import("@/lib/tms-epod-pdf");
-      await exportEpodPdf(taskId);
+      await exportEpodPdf(taskId, { onProgress: setExportProgress });
     } catch (caught) {
       setPdfError(caught instanceof Error ? caught.message : "Gagal membuat laporan PDF e-POD.");
     } finally {
       setExportingPdf(false);
+      setExportProgress(null);
     }
   }, [detail?.assignment.taskId]);
 
@@ -1509,6 +1514,12 @@ export default function EpodStopPanel({
           </section>
         </div>
       </div>
+
+      <EpodExportLoadingModal
+        open={exportingPdf}
+        taskLabel={assignment.taskNumber ?? assignment.taskId}
+        progress={exportProgress}
+      />
     </div>
   );
 }

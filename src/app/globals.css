@@ -210,6 +210,21 @@ aside ::-webkit-scrollbar-thumb:hover {
   animation: pulse-soft 2s ease-in-out infinite;
 }
 
+@keyframes epodProgressShine {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(240%); }
+}
+
+.epod-progress-shine {
+  animation: epodProgressShine 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .epod-progress-shine {
+    animation: none;
+  }
+}
+
 /* Stagger children animations */
 .stagger-children > * {
   opacity: 0;
