@@ -27,6 +27,7 @@ import {
   type ArchiveWeekRange,
   type EpodArchiveSnapshot,
 } from "./tms-epod-archive-shared";
+import { fetchAllSupabaseRows } from "./supabase-pagination";
 import { isRecordInScope, type ClientScope } from "./tms-tenant-auth";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -128,15 +129,20 @@ export async function getArchiveMonthPreview(month: string): Promise<ArchiveWeek
   const weeks = getMonthWeekRanges(month);
   const admin = createAdminClient();
 
-  const { data, error } = await admin
-    .from(ASSIGNMENTS)
-    .select(
-      "id,status,operational_date,stops:tms_epod_stops(id,submissions:tms_epod_submissions(id,evidence:tms_epod_evidence(id,size_bytes,archived_at)))",
-    )
-    .gte("operational_date", bounds.start)
-    .lte("operational_date", bounds.end)
-    .order("operational_date", { ascending: true });
-  if (error) throw new Error(error.message);
+  const data = await fetchAllSupabaseRows<Row>(
+    (from, to) =>
+      admin
+        .from(ASSIGNMENTS)
+        .select(
+          "id,status,operational_date,stops:tms_epod_stops(id,submissions:tms_epod_submissions(id,evidence:tms_epod_evidence(id,size_bytes,archived_at)))",
+        )
+        .gte("operational_date", bounds.start)
+        .lte("operational_date", bounds.end)
+        .order("operational_date", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    "Gagal memuat pratinjau backup e-POD.",
+  );
 
   const result = weeks.map((week) => ({
     ...week,
@@ -206,17 +212,22 @@ async function fetchCompletedAssignments(
   start: string,
   end: string,
 ): Promise<SourceAssignment[]> {
-  const { data, error } = await admin
-    .from(ASSIGNMENTS)
-    .select(
-      "*, stops:tms_epod_stops(*, submissions:tms_epod_submissions(*, evidence:tms_epod_evidence(*)))",
-    )
-    .eq("status", "COMPLETED")
-    .gte("operational_date", start)
-    .lte("operational_date", end)
-    .order("operational_date", { ascending: true })
-    .order("created_at", { ascending: true });
-  if (error) throw new Error(error.message);
+  const data = await fetchAllSupabaseRows<Row>(
+    (from, to) =>
+      admin
+        .from(ASSIGNMENTS)
+        .select(
+          "*, stops:tms_epod_stops(*, submissions:tms_epod_submissions(*, evidence:tms_epod_evidence(*)))",
+        )
+        .eq("status", "COMPLETED")
+        .gte("operational_date", start)
+        .lte("operational_date", end)
+        .order("operational_date", { ascending: true })
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    "Gagal mengambil pengiriman untuk backup e-POD.",
+  );
 
   const result: SourceAssignment[] = [];
   for (const raw of rowsOf(data)) {
@@ -587,18 +598,40 @@ export async function getArchiveJob(jobId: string): Promise<ArchiveJobSummary | 
   const { data: job, error } = await admin.from(JOBS).select("*").eq("id", jobId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!job) return null;
-  const [{ data: parts, error: partsError }, { data: items, error: itemsError }] = await Promise.all([
-    admin.from(PARTS).select("*").eq("job_id", jobId).order("part_no", { ascending: true }),
-    admin.from(ITEMS).select("id,part_id,status,size_bytes").eq("job_id", jobId),
+  const [parts, items] = await Promise.all([
+    fetchAllSupabaseRows<Row>(
+      (from, to) =>
+        admin
+          .from(PARTS)
+          .select("*")
+          .eq("job_id", jobId)
+          .order("part_no", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Gagal mengambil bagian backup e-POD.",
+    ),
+    fetchAllSupabaseRows<Row>(
+      (from, to) =>
+        admin
+          .from(ITEMS)
+          .select("id,part_id,status,size_bytes")
+          .eq("job_id", jobId)
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Gagal mengambil daftar file backup e-POD.",
+    ),
   ]);
-  if (partsError) throw new Error(partsError.message);
-  if (itemsError) throw new Error(itemsError.message);
-  return summarizeJob(job as Row, rowsOf(parts), rowsOf(items));
+  return summarizeJob(job as Row, parts, items);
 }
 
 export async function listArchiveJobs(month?: string): Promise<ArchiveJobSummary[]> {
   const admin = createAdminClient();
-  let query = admin.from(JOBS).select("*").order("created_at", { ascending: false }).limit(30);
+  let query = admin
+    .from(JOBS)
+    .select("*")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(30);
   if (month) {
     const bounds = monthBounds(month);
     query = query.gte("period_start", bounds.start).lte("period_end", bounds.end);
@@ -608,14 +641,28 @@ export async function listArchiveJobs(month?: string): Promise<ArchiveJobSummary
   const jobRows = rowsOf(jobs);
   if (jobRows.length === 0) return [];
   const jobIds = jobRows.map((job) => String(job.id));
-  const [{ data: parts, error: partsError }, { data: items, error: itemsError }] = await Promise.all([
-    admin.from(PARTS).select("*").in("job_id", jobIds),
-    admin.from(ITEMS).select("id,job_id,part_id,status,size_bytes").in("job_id", jobIds),
+  const [allParts, allItems] = await Promise.all([
+    fetchAllSupabaseRows<Row>(
+      (from, to) =>
+        admin
+          .from(PARTS)
+          .select("*")
+          .in("job_id", jobIds)
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Gagal mengambil bagian backup e-POD.",
+    ),
+    fetchAllSupabaseRows<Row>(
+      (from, to) =>
+        admin
+          .from(ITEMS)
+          .select("id,job_id,part_id,status,size_bytes")
+          .in("job_id", jobIds)
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Gagal mengambil daftar file backup e-POD.",
+    ),
   ]);
-  if (partsError) throw new Error(partsError.message);
-  if (itemsError) throw new Error(itemsError.message);
-  const allParts = rowsOf(parts);
-  const allItems = rowsOf(items);
   return jobRows.map((job) =>
     summarizeJob(
       job,
@@ -685,27 +732,47 @@ export async function getArchivePartExport(
   const { data: jobRow, error: jobError } = await admin.from(JOBS).select("*").eq("id", jobId).maybeSingle();
   if (jobError) throw new Error(jobError.message);
   if (!jobRow) return null;
-  const { data: partRows, error: partError } = await admin
-    .from(PARTS)
-    .select("*")
-    .eq("job_id", jobId)
-    .order("part_no", { ascending: true });
-  if (partError) throw new Error(partError.message);
-  const parts = rowsOf(partRows);
+  const parts = await fetchAllSupabaseRows<Row>(
+    (from, to) =>
+      admin
+        .from(PARTS)
+        .select("*")
+        .eq("job_id", jobId)
+        .order("part_no", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    "Gagal mengambil bagian backup e-POD.",
+  );
   const partRow = parts.find((part) => num(part.part_no) === partNo);
   if (!partRow) return null;
-  const { data: itemData, error: itemError } = await admin
-    .from(ITEMS)
-    .select("*")
-    .eq("part_id", partRow.id)
-    .order("entry_path", { ascending: true });
-  if (itemError) throw new Error(itemError.message);
-  const items = rowsOf(itemData);
-  const { data: allItems, error: allItemsError } = await admin
-    .from(ITEMS)
-    .select("id,part_id,status,size_bytes")
-    .eq("job_id", jobId);
-  if (allItemsError) throw new Error(allItemsError.message);
+  const items = await fetchAllSupabaseRows<Row>(
+    (from, to) =>
+      admin
+        .from(ITEMS)
+        .select("*")
+        .eq("part_id", partRow.id)
+        .order("entry_path", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    "Gagal mengambil daftar file bagian backup e-POD.",
+  );
+  const expectedItemCount = num(partRow.item_count);
+  if (items.length !== expectedItemCount) {
+    throw new ArchiveError(
+      `Daftar file bagian backup tidak lengkap (${items.length} dari ${expectedItemCount} file). Muat ulang detail backup lalu coba lagi.`,
+      409,
+    );
+  }
+  const allItems = await fetchAllSupabaseRows<Row>(
+    (from, to) =>
+      admin
+        .from(ITEMS)
+        .select("id,part_id,status,size_bytes")
+        .eq("job_id", jobId)
+        .order("id", { ascending: true })
+        .range(from, to),
+    "Gagal mengambil daftar file backup e-POD.",
+  );
 
   const bucket = str(items[0]?.bucket_id) ?? STORAGE_BUCKET;
   const { urls, errors } = await createSignedUrlMap(
@@ -784,15 +851,27 @@ export async function verifyArchivePart(
     return current;
   }
 
-  const { data: itemData, error: itemError } = await admin
-    .from(ITEMS)
-    .select("id,entry_path,size_bytes")
-    .eq("part_id", partRow.id);
-  if (itemError) throw new Error(itemError.message);
-  const items = rowsOf(itemData);
+  const items = await fetchAllSupabaseRows<Row>(
+    (from, to) =>
+      admin
+        .from(ITEMS)
+        .select("id,entry_path,size_bytes")
+        .eq("part_id", partRow.id)
+        .order("entry_path", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    "Gagal mengambil daftar file bagian backup e-POD.",
+  );
+  const expectedItemCount = num(partRow.item_count);
+  if (items.length !== expectedItemCount) {
+    throw new ArchiveError(
+      `Daftar file bagian backup tidak lengkap (${items.length} dari ${expectedItemCount} file). Muat ulang detail backup lalu coba lagi.`,
+      409,
+    );
+  }
   if (items.length !== payload.files.length) {
     throw new ArchiveError(
-      `Jumlah file di ZIP (${payload.files.length}) tidak sesuai daftar backup (${items.length}).`,
+      `Jumlah file di ZIP (${payload.files.length}) tidak sesuai daftar backup (${items.length}). Unduh ulang ZIP dari bagian backup ini lalu verifikasi lagi.`,
     );
   }
   const expectedByPath = new Map(items.map((item) => [String(item.entry_path), item]));
@@ -840,12 +919,17 @@ export async function verifyArchivePart(
     .eq("status", "pending");
   if (updateItemsError) throw new Error(updateItemsError.message);
 
-  const { data: allParts, error: allPartsError } = await admin
-    .from(PARTS)
-    .select("status")
-    .eq("job_id", jobId);
-  if (allPartsError) throw new Error(allPartsError.message);
-  const allVerified = rowsOf(allParts).every((part) => part.status === "verified");
+  const allParts = await fetchAllSupabaseRows<Row>(
+    (from, to) =>
+      admin
+        .from(PARTS)
+        .select("status")
+        .eq("job_id", jobId)
+        .order("id", { ascending: true })
+        .range(from, to),
+    "Gagal memeriksa status bagian backup e-POD.",
+  );
+  const allVerified = allParts.length > 0 && allParts.every((part) => part.status === "verified");
   if (allVerified) {
     const { error: jobUpdateError } = await admin
       .from(JOBS)
@@ -904,6 +988,7 @@ export async function deleteArchiveBatch(
     .eq("job_id", jobId)
     .in("status", ["verified", "failed", "deleting"])
     .order("entry_path", { ascending: true })
+    .order("id", { ascending: true })
     .limit(DELETE_BATCH_LIMIT);
   if (candidateError) throw new Error(candidateError.message);
   const candidates = rowsOf(candidateData);
@@ -1104,13 +1189,18 @@ export async function deleteArchiveBatch(
     ];
     const pendingSubmissions = new Set<string>();
     for (const chunk of chunkArray(submissionIds, 100)) {
-      const { data, error } = await admin
-        .from(EVIDENCE)
-        .select("submission_id")
-        .in("submission_id", chunk)
-        .is("archived_at", null);
-      if (error) throw new Error(error.message);
-      for (const row of rowsOf(data)) {
+      const rows = await fetchAllSupabaseRows<Row>(
+        (from, to) =>
+          admin
+            .from(EVIDENCE)
+            .select("submission_id")
+            .in("submission_id", chunk)
+            .is("archived_at", null)
+            .order("id", { ascending: true })
+            .range(from, to),
+        "Gagal memeriksa sisa bukti online.",
+      );
+      for (const row of rows) {
         if (row.submission_id) pendingSubmissions.add(String(row.submission_id));
       }
     }
@@ -1241,15 +1331,20 @@ async function loadArchiveRefsByEvidence(
 ): Promise<Map<string, ArchivePartRef[]>> {
   const map = new Map<string, ArchivePartRef[]>();
   for (const chunk of chunkArray([...new Set(evidenceIds.filter(Boolean))], 100)) {
-    const { data, error } = await admin
-      .from(ITEMS)
-      .select(
-        "evidence_id,part:tms_epod_backup_parts(id,part_no,filename,status,job_id,job:tms_epod_backup_jobs(id,status,period_start,period_end))",
-      )
-      .in("evidence_id", chunk)
-      .neq("status", "skipped");
-    if (error) throw new Error(error.message);
-    const partial = normalizeArchiveRefRows(data);
+    const rows = await fetchAllSupabaseRows<Row>(
+      (from, to) =>
+        admin
+          .from(ITEMS)
+          .select(
+            "evidence_id,part:tms_epod_backup_parts(id,part_no,filename,status,job_id,job:tms_epod_backup_jobs(id,status,period_start,period_end))",
+          )
+          .in("evidence_id", chunk)
+          .neq("status", "skipped")
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Gagal mengambil tautan arsip bukti e-POD.",
+    );
+    const partial = normalizeArchiveRefRows(rows);
     for (const [key, value] of partial) {
       const list = map.get(key) ?? [];
       for (const ref of value) {
@@ -1275,16 +1370,21 @@ export async function searchArchiveAssignments(
   const page = Math.max(1, Math.trunc(filters.page ?? 1));
   const limit = Math.min(50, Math.max(1, Math.trunc(filters.limit ?? 20)));
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from(ASSIGNMENTS)
-    .select(
-      "*, stops:tms_epod_stops(id,point_name,address,stop_sequence,stop_type,submissions:tms_epod_submissions(id,version,is_current,evidence:tms_epod_evidence(id,size_bytes,archived_at,evidence_type,mime_type)))",
-    )
-    .gte("operational_date", filters.from)
-    .lte("operational_date", filters.to)
-    .order("operational_date", { ascending: false })
-    .order("created_at", { ascending: false });
-  if (error) throw new Error(error.message);
+  const data = await fetchAllSupabaseRows<Row>(
+    (from, to) =>
+      admin
+        .from(ASSIGNMENTS)
+        .select(
+          "*, stops:tms_epod_stops(id,point_name,address,stop_sequence,stop_type,submissions:tms_epod_submissions(id,version,is_current,evidence:tms_epod_evidence(id,size_bytes,archived_at,evidence_type,mime_type)))",
+        )
+        .gte("operational_date", filters.from)
+        .lte("operational_date", filters.to)
+        .order("operational_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    "Gagal mencari arsip e-POD.",
+  );
 
   const rawAssignments = rowsOf(data);
   const scoped = rawAssignments.filter((row) => isRecordInScope(str(row.client_id), clientScope));
@@ -1474,40 +1574,52 @@ export async function getArchiveAssignmentDetail(
     ? await loadEmployeeNames(admin, [assignment.assignedEmployeeId])
     : new Map<string, string>();
 
-  const { data: stopData, error: stopError } = await admin
-    .from(STOPS)
-    .select("*")
-    .eq("assignment_id", assignmentId)
-    .order("stop_sequence", { ascending: true });
-  if (stopError) throw new Error(stopError.message);
-  const stopRows = rowsOf(stopData);
+  const stopRows = await fetchAllSupabaseRows<Row>(
+    (from, to) =>
+      admin
+        .from(STOPS)
+        .select("*")
+        .eq("assignment_id", assignmentId)
+        .order("stop_sequence", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    "Gagal mengambil titik pengiriman arsip e-POD.",
+  );
 
   let subRows: Row[] = [];
   if (stopRows.length > 0) {
-    const { data: subData, error: subError } = await admin
-      .from(SUBMISSIONS)
-      .select("*")
-      .in(
-        "stop_id",
-        stopRows.map((stop) => String(stop.id)),
-      )
-      .order("version", { ascending: false });
-    if (subError) throw new Error(subError.message);
-    subRows = rowsOf(subData);
+    subRows = await fetchAllSupabaseRows<Row>(
+      (from, to) =>
+        admin
+          .from(SUBMISSIONS)
+          .select("*")
+          .in(
+            "stop_id",
+            stopRows.map((stop) => String(stop.id)),
+          )
+          .order("version", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Gagal mengambil submission arsip e-POD.",
+    );
   }
 
   let evRows: Row[] = [];
   if (subRows.length > 0) {
-    const { data: evData, error: evError } = await admin
-      .from(EVIDENCE)
-      .select("*")
-      .in(
-        "submission_id",
-        subRows.map((submission) => String(submission.id)),
-      )
-      .order("sort_order", { ascending: true });
-    if (evError) throw new Error(evError.message);
-    evRows = rowsOf(evData);
+    evRows = await fetchAllSupabaseRows<Row>(
+      (from, to) =>
+        admin
+          .from(EVIDENCE)
+          .select("*")
+          .in(
+            "submission_id",
+            subRows.map((submission) => String(submission.id)),
+          )
+          .order("sort_order", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Gagal mengambil bukti arsip e-POD.",
+    );
   }
   const evIds = evRows.map((row) => String(row.id));
   const refs = await loadArchiveRefsByEvidence(admin, evIds);
