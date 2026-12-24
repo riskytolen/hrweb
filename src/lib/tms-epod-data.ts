@@ -15,6 +15,7 @@ import {
   type EpodStop,
   type EpodSubmission,
 } from "./tms-epod";
+import { buildEpodSnapshotExport } from "./tms-epod-snapshot-export";
 import {
   normalizePointTemperatureList,
   type TmsRoutePointTemperature,
@@ -502,6 +503,18 @@ export interface EpodAssignmentExport extends EpodAssignmentDetail {
   pointTemperatures: TmsRoutePointTemperature[];
 }
 
+async function loadTaskPointTemperatures(
+  admin: ReturnType<typeof createAdminClient>,
+  taskId: string,
+): Promise<TmsRoutePointTemperature[]> {
+  const { data, error } = await admin
+    .from(POINT_TEMPERATURES)
+    .select("*")
+    .eq("task_id", taskId);
+  if (error) throw new Error(error.message);
+  return normalizePointTemperatureList(data);
+}
+
 /**
  * Data lengkap satu assignment untuk laporan PDF: ringkasan, seluruh titik,
  * submission aktif tiap titik, foto bukti (signed URL 10 menit), dan suhu
@@ -544,12 +557,83 @@ export async function getAssignmentExportData(
     }
   }
 
-  const { data: temperatureRows, error: temperatureError } = await admin
-    .from(POINT_TEMPERATURES)
-    .select("*")
-    .eq("task_id", detail.assignment.taskId);
-  if (temperatureError) throw new Error(temperatureError.message);
-  const pointTemperatures = normalizePointTemperatureList(temperatureRows);
-
+  const pointTemperatures = await loadTaskPointTemperatures(admin, detail.assignment.taskId);
   return { ...detail, evidenceBySubmission, pointTemperatures };
+}
+
+interface TaskSnapshotExportRow {
+  task_id: string;
+  task_number: string | null;
+  vehicle_id: number | string | null;
+  license_plate: string | null;
+  driver_name: string | null;
+  status_raw: string | null;
+  actual_arrival_on: string | null;
+  terminal_at: string | null;
+  timeline: unknown;
+  frozen_at: string | null;
+  first_seen_at: string | null;
+  last_synced_at: string | null;
+  client_id: string | null;
+}
+
+function snapshotText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, maxLength) : null;
+}
+
+function snapshotNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value.trim());
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+/**
+ * Data laporan cadangan dari snapshot Live Track bila FO selesai belum
+ * memiliki assignment e-POD. Tidak ada bukti yang dikarang: stop diambil
+ * dari timeline beku, sedangkan seluruh bukti e-POD kosong.
+ */
+export async function getSnapshotExportDataByTask(
+  taskId: string,
+  clientScope: ClientScope = "all",
+): Promise<EpodAssignmentExport | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("tms_live_track_task_snapshots")
+    .select(
+      "task_id,task_number,vehicle_id,license_plate,driver_name,status_raw," +
+        "actual_arrival_on,terminal_at,timeline,frozen_at,first_seen_at,last_synced_at,client_id",
+    )
+    .eq("task_id", taskId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+
+  const snapshot = data as unknown as TaskSnapshotExportRow;
+  if (!isRecordInScope(snapshot.client_id, clientScope)) return null;
+  if (snapshot.task_id !== taskId) return null;
+
+  const pointTemperatures = await loadTaskPointTemperatures(admin, taskId);
+  return buildEpodSnapshotExport(
+    {
+      taskId,
+      taskNumber: snapshotText(snapshot.task_number, 60),
+      vehicleId: snapshotNumber(snapshot.vehicle_id),
+      licensePlate: snapshotText(snapshot.license_plate, 40),
+      driverName: snapshotText(snapshot.driver_name, 120),
+      statusRaw: snapshotText(snapshot.status_raw, 40),
+      timeline: snapshot.timeline,
+      actualArrivalOn: snapshotText(snapshot.actual_arrival_on, 40),
+      terminalAt: snapshotText(snapshot.terminal_at, 40),
+      frozenAt: snapshotText(snapshot.frozen_at, 40),
+      firstSeenAt: snapshotText(snapshot.first_seen_at, 40),
+      lastSyncedAt: snapshotText(snapshot.last_synced_at, 40),
+      clientId: snapshotText(snapshot.client_id, 60),
+    },
+    pointTemperatures,
+  );
 }

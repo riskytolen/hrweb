@@ -1,16 +1,20 @@
 /**
  * Laporan PDF e-POD (client-side).
  *
- * Data diambil dari `/api/tms/epod/by-task/[taskId]/export` yang hanya
- * tersedia setelah seluruh e-POD selesai. Foto bukti ditanam ke PDF setelah
- * diunduh dari signed URL dan dinormalkan ke JPEG agar hemat ukuran.
+ * Data diambil dari `/api/tms/epod/by-task/[taskId]/export` yang tersedia
+ * saat FO sudah selesai atau seluruh e-POD selesai. Laporan FO yang e-POD-nya
+ * belum lengkap tetap dapat dibuat dengan penanda yang jelas. Foto bukti
+ * ditanam ke PDF setelah diunduh dari signed URL dan dinormalkan ke JPEG agar
+ * hemat ukuran.
  */
 
 import {
   EPOD_ASSIGNMENT_STATUS_LABEL,
   EPOD_RESULT_LABEL,
+  epodTripStatusLabel,
   formatDistance,
   formatEpodOperationalDate,
+  isEpodReportComplete,
   type EpodAssignment,
   type EpodAssignmentStatus,
   type EpodDeliveryResult,
@@ -19,6 +23,7 @@ import {
   type EpodStop,
   type EpodSubmission,
 } from "./tms-epod";
+import { wrapTextToWidth } from "./tms-epod-pdf-layout";
 import {
   formatCapturedPointTemperature,
   indexPointTemperaturesBySequence,
@@ -209,6 +214,12 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
   } = data;
   const temperatureBySequence = indexPointTemperaturesBySequence(pointTemperatures);
   const taskLabel = assignment.taskNumber ?? assignment.taskId;
+  const reportComplete = isEpodReportComplete(assignment);
+  const hasAnySubmission = Object.keys(currentByStop).length > 0;
+  const deliveryTotal = Math.max(
+    assignment.deliveryTotalCount,
+    stops.filter((stop) => stop.stopType === "DELIVERY").length,
+  );
 
   // Logo di-downscale agar PDF tidak menggembung (aset sumber beresolusi besar).
   const logo = await loadDownscaledLogoDataUrl("/jamslogistics.png");
@@ -253,6 +264,22 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
     return holder.lastAutoTable?.finalY ?? y;
   };
 
+  /**
+   * Bungkus teks dengan font yang benar-benar dipakai saat menggambar.
+   * Wajib mengatur font SEBELUM memecah baris; jika tidak, lebar baris
+   * dihitung memakai font fungsi sebelumnya dan teks bisa keluar margin.
+   */
+  const wrapForPdf = (
+    text: string,
+    maxWidth: number,
+    fontSize: number,
+    fontStyle: "normal" | "bold" = "normal",
+  ): string[] => {
+    doc.setFont("helvetica", fontStyle);
+    doc.setFontSize(fontSize);
+    return wrapTextToWidth(text, maxWidth, (line) => doc.getTextWidth(line));
+  };
+
   const badge = (
     text: string,
     x: number,
@@ -289,10 +316,10 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
     const colW = (contentWidth - gap) / 2;
     for (let i = 0; i < pairs.length; i += 2) {
       const rowPairs = pairs.slice(i, i + 2);
-      const lines = rowPairs.map(([, value]) => doc.splitTextToSize(value, colW - 2).length);
-      const rowH = 5 + Math.max(...lines) * 4 + 3;
+      const wrapped = rowPairs.map(([, value]) => wrapForPdf(value, colW - 2, 9, "normal"));
+      const rowH = 5 + Math.max(...wrapped.map((lines) => lines.length)) * 4 + 3;
       ensure(rowH);
-      rowPairs.forEach(([label, value], column) => {
+      rowPairs.forEach(([label], column) => {
         const x = margin + column * (colW + gap);
         doc.setFont("helvetica", "bold");
         doc.setFontSize(6.6);
@@ -301,16 +328,18 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
         doc.setFont("helvetica", "normal");
         doc.setFontSize(9);
         doc.setTextColor(INK[0], INK[1], INK[2]);
-        doc.text(doc.splitTextToSize(value, colW - 2), x, y + 4);
+        doc.text(wrapped[column], x, y + 4);
       });
       y += rowH;
     }
   };
 
   const panel = (label: string, text: string, tone: BadgeTone) => {
-    const lines = doc.splitTextToSize(text, contentWidth - 8);
-    const height = 6 + lines.length * 4.2 + 2;
-    ensure(height + 2);
+    // Hitung pembungkusan dengan font normal 8.5 yang dipakai saat menggambar.
+    const textMaxWidth = contentWidth - 8;
+    const lines = wrapForPdf(text, textMaxWidth, 8.5, "normal");
+    const height = 6 + Math.max(1, lines.length) * 4.2 + 2;
+    ensure(height + 3);
     doc.setFillColor(tone.bg[0], tone.bg[1], tone.bg[2]);
     doc.roundedRect(margin, y, contentWidth, height, 1.5, 1.5, "F");
     doc.setFillColor(tone.fg[0], tone.fg[1], tone.fg[2]);
@@ -369,11 +398,13 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
         const isDelivery = stop.stopType === "DELIVERY";
         const temperature = temperatureBySequence.get(stop.sequence);
         const temperatureLabel = formatCapturedPointTemperature(temperature);
-        const result = isDelivery
-          ? submission?.result
-            ? EPOD_RESULT_LABEL[submission.result]
-            : "Belum ada"
-          : "Loading";
+        const result = submission
+          ? isDelivery
+            ? submission.result
+              ? EPOD_RESULT_LABEL[submission.result]
+              : "-"
+            : "Loading"
+          : "Belum ada";
         return [
           String(stop.sequence),
           stop.pointName ?? "Titik",
@@ -472,6 +503,20 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
   );
   y += heroHeight + 6;
 
+  if (!reportComplete) {
+    const progress =
+      deliveryTotal > 0
+        ? `${assignment.deliveryDoneCount} dari ${deliveryTotal} titik pengantaran sudah tercatat`
+        : "belum ada titik pengantaran yang tercatat";
+    panel(
+      "e-POD belum lengkap",
+      hasAnySubmission
+        ? `FO telah selesai, tetapi baru ${progress}. Laporan ini memuat bukti yang tersedia; titik tanpa bukti ditandai "Belum ada bukti e-POD".`
+        : "FO telah selesai, tetapi belum ada bukti e-POD yang tersimpan. Laporan ini hanya memuat informasi rute dan suhu yang tersedia.",
+      { fg: AMBER, bg: AMBER_LIGHT },
+    );
+  }
+
   // ─── Ringkasan FO ───
   sectionTitle("Informasi Pengiriman");
   metaGrid([
@@ -479,9 +524,10 @@ export async function exportEpodPdf(taskId: string): Promise<void> {
     ["Driver (vendor)", assignment.vendorDriverName ?? "-"],
     ["Petugas e-POD", assignedName ?? "Belum ditetapkan"],
     ["Peran petugas", assignedRoleLabel ?? "-"],
+    ["Status FO", epodTripStatusLabel(assignment.taskStatusRaw)],
     [
       "Progress e-POD",
-      `${assignment.deliveryDoneCount} dari ${assignment.deliveryTotalCount} titik pengantaran`,
+      `${assignment.deliveryDoneCount} dari ${deliveryTotal} titik pengantaran`,
     ],
     ["Jumlah Titik", `${stops.length} titik`],
     [

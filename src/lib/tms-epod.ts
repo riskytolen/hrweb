@@ -550,6 +550,23 @@ export const EPOD_ASSIGNMENT_STATUS_LABEL: Record<EpodAssignmentStatus, string> 
   CANCELLED: "Dibatalkan",
 };
 
+/** Laporan dianggap lengkap hanya bila seluruh e-POD sudah selesai. */
+export function isEpodReportComplete(assignment: Pick<EpodAssignment, "status">): boolean {
+  return assignment.status === "COMPLETED";
+}
+
+/**
+ * Laporan PDF boleh diekspor bila e-POD sudah lengkap atau FO sudah selesai.
+ * FO selesai tetap dapat diekspor meski bukti e-POD belum lengkap/kosong;
+ * laporan wajib menandai bagian yang belum memiliki bukti.
+ */
+export function canExportEpodReport(
+  assignment: Pick<EpodAssignment, "status" | "taskStatusRaw">,
+): boolean {
+  const taskStatus = (assignment.taskStatusRaw ?? "").trim().toUpperCase();
+  return isEpodReportComplete(assignment) || taskStatus === "ENDED";
+}
+
 export const EPOD_RESULT_LABEL: Record<EpodDeliveryResult, string> = {
   DELIVERED: "Terkirim",
   PARTIAL: "Parsial",

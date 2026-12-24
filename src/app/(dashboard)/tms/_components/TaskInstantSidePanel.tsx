@@ -43,6 +43,7 @@ import { canViewTmsEpod } from "@/lib/permissions";
 import {
   EPOD_ASSIGNMENT_STATUS_LABEL,
   EPOD_RESULT_LABEL,
+  canExportEpodReport,
   normalizeEpodStop,
   normalizeEpodSubmission,
   type EpodAssignmentStatus,
@@ -264,6 +265,7 @@ interface EpodPointState {
 interface EpodTaskSummaryData {
   assignment: {
     status: EpodAssignmentStatus;
+    taskStatusRaw: string | null;
     loadingStatus: "PENDING_LOADING" | "LOADING_COMPLETED";
     deliveryDoneCount: number;
     deliveryTotalCount: number;
@@ -298,6 +300,7 @@ function normalizeEpodTaskSummary(value: unknown): EpodTaskSummaryData | null {
   return {
     assignment: {
       status,
+      taskStatusRaw: typeof assignment.taskStatusRaw === "string" ? assignment.taskStatusRaw : null,
       loadingStatus: assignment.loadingStatus === "LOADING_COMPLETED" ? "LOADING_COMPLETED" : "PENDING_LOADING",
       deliveryDoneCount: Number(assignment.deliveryDoneCount ?? 0) || 0,
       deliveryTotalCount: Number(assignment.deliveryTotalCount ?? 0) || 0,
@@ -761,8 +764,18 @@ export default function TaskInstantSidePanel({ item, onBack }: TaskInstantSidePa
   );
 
   const epodSummary = epodData && epodData.taskId === item?.id ? epodData.summary : null;
+  const epodLoadedForTask = epodData?.taskId === item?.id;
+  const foEnded = (shown?.statusRaw ?? "").trim().toUpperCase() === "ENDED";
+  // FO selesai tetap dapat diekspor meski e-POD belum lengkap atau belum ada;
+  // e-POD yang sudah COMPLETED juga tetap dapat diekspor.
+  const canExportEpod = canViewEpod && (
+    epodSummary
+      ? canExportEpodReport(epodSummary.assignment)
+      : epodLoadedForTask && foEnded
+  );
+  const showEpodSection = epodSummary !== null || (epodLoadedForTask && foEnded && canViewEpod);
 
-  /** Buat laporan PDF e-POD (hanya saat seluruh e-POD selesai). */
+  /** Buat laporan PDF e-POD (FO selesai atau seluruh e-POD selesai). */
   const handleExportEpod = useCallback(async () => {
     const taskId = item?.id;
     if (!taskId) return;
@@ -1326,28 +1339,42 @@ export default function TaskInstantSidePanel({ item, onBack }: TaskInstantSidePa
               <div className="h-32 animate-pulse rounded-xl bg-muted" />
             ) : (
               <>
-                {epodSummary && (
+                {showEpodSection && (
                   <div className="mb-2 space-y-2">
-                    <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                      <span
-                        className={cn(
-                          "rounded-full px-2 py-0.5 font-semibold",
-                          epodSummary.assignment.loadingStatus === "LOADING_COMPLETED"
-                            ? "bg-emerald-500/10 text-emerald-600"
-                            : "bg-slate-500/10 text-slate-600",
-                        )}
-                      >
-                        Loading {epodSummary.assignment.loadingStatus === "LOADING_COMPLETED" ? "selesai" : "belum"}
-                      </span>
-                      <span className="rounded-full bg-muted px-2 py-0.5 font-semibold tabular-nums">
-                        e-POD {epodSummary.assignment.deliveryDoneCount}/{epodSummary.assignment.deliveryTotalCount}
-                      </span>
-                      <span className="rounded-full bg-muted px-2 py-0.5 font-semibold">
-                        {EPOD_ASSIGNMENT_STATUS_LABEL[epodSummary.assignment.status]}
-                      </span>
-                    </p>
-                    {epodSummary.assignment.status === "COMPLETED" && (
+                    {epodSummary ? (
+                      <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 font-semibold",
+                            epodSummary.assignment.loadingStatus === "LOADING_COMPLETED"
+                              ? "bg-emerald-500/10 text-emerald-600"
+                              : "bg-slate-500/10 text-slate-600",
+                          )}
+                        >
+                          Loading {epodSummary.assignment.loadingStatus === "LOADING_COMPLETED" ? "selesai" : "belum"}
+                        </span>
+                        <span className="rounded-full bg-muted px-2 py-0.5 font-semibold tabular-nums">
+                          e-POD {epodSummary.assignment.deliveryDoneCount}/{epodSummary.assignment.deliveryTotalCount}
+                        </span>
+                        <span className="rounded-full bg-muted px-2 py-0.5 font-semibold">
+                          {EPOD_ASSIGNMENT_STATUS_LABEL[epodSummary.assignment.status]}
+                        </span>
+                      </p>
+                    ) : (
+                      <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span className="rounded-full bg-slate-500/10 px-2 py-0.5 font-semibold text-slate-600">
+                          e-POD belum ada
+                        </span>
+                        <span className="rounded-full bg-muted px-2 py-0.5 font-semibold">FO selesai</span>
+                      </p>
+                    )}
+                    {canExportEpod && (
                       <>
+                        {epodSummary && foEnded && epodSummary.assignment.status !== "COMPLETED" && (
+                          <p className="text-[11px] font-medium text-amber-700">
+                            FO selesai, e-POD belum lengkap. PDF tetap dapat diekspor dengan penanda belum lengkap.
+                          </p>
+                        )}
                         <Button
                           type="button"
                           size="sm"

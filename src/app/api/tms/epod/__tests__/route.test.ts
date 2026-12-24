@@ -30,6 +30,7 @@ vi.mock("@/lib/tms-epod-data", () => ({
   getStopDetail: vi.fn(),
   getAssignmentByTask: vi.fn(),
   getAssignmentExportData: vi.fn(),
+  getSnapshotExportDataByTask: vi.fn(),
   getAssignmentDetail: vi.fn(),
 }));
 
@@ -40,6 +41,7 @@ import {
   getAssignmentByTask,
   getAssignmentDetail,
   getAssignmentExportData,
+  getSnapshotExportDataByTask,
   getStopDetail,
   listAssignments,
 } from "@/lib/tms-epod-data";
@@ -59,6 +61,7 @@ const getStopDetailMock = vi.mocked(getStopDetail);
 const getAssignmentDetailMock = vi.mocked(getAssignmentDetail);
 const getAssignmentByTaskMock = vi.mocked(getAssignmentByTask);
 const getAssignmentExportDataMock = vi.mocked(getAssignmentExportData);
+const getSnapshotExportDataByTaskMock = vi.mocked(getSnapshotExportDataByTask);
 
 function mockProfile(permissions: string[], accountType = "internal") {
   createClientMock.mockResolvedValue({
@@ -667,23 +670,106 @@ describe("GET /api/tms/epod/by-task/[taskId]/export", () => {
     expect(getAssignmentByTaskMock).not.toHaveBeenCalled();
   });
 
-  it("mengembalikan 404 bila FO tidak punya e-POD", async () => {
+  it("mengembalikan 404 bila FO tidak punya e-POD maupun snapshot", async () => {
     mockProfile(["tms.epod.view"]);
     getAssignmentByTaskMock.mockResolvedValue(null);
+    getSnapshotExportDataByTaskMock.mockResolvedValue(null);
     const response = await exportEpod(new NextRequest("http://localhost/api/tms/epod/by-task/t1/export"), context);
     expect(response.status).toBe(404);
   });
 
-  it("mengembalikan 409 bila e-POD belum selesai", async () => {
+  it("mengembalikan 409 bila FO belum selesai dan e-POD belum lengkap", async () => {
     mockProfile(["tms.epod.view"]);
     getAssignmentByTaskMock.mockResolvedValue({
-      assignment: { id: "a1", status: "IN_PROGRESS" },
+      assignment: { id: "a1", status: "IN_PROGRESS", taskStatusRaw: "STARTED" },
       stops: [],
       currentByStop: {},
     } as never);
     const response = await exportEpod(new NextRequest("http://localhost/api/tms/epod/by-task/t1/export"), context);
     expect(response.status).toBe(409);
     expect(getAssignmentExportDataMock).not.toHaveBeenCalled();
+  });
+
+  it("mengizinkan export saat FO selesai meski e-POD belum lengkap", async () => {
+    mockProfile(["tms.epod.view"]);
+    getAssignmentByTaskMock.mockResolvedValue({
+      assignment: { id: "a1", status: "IN_PROGRESS", taskStatusRaw: "ENDED" },
+      stops: [],
+      currentByStop: {},
+    } as never);
+    getAssignmentExportDataMock.mockResolvedValue({
+      assignment: {
+        id: "a1",
+        status: "IN_PROGRESS",
+        taskStatusRaw: "ENDED",
+        deliveryDoneCount: 5,
+        deliveryTotalCount: 6,
+      },
+      assignedName: "Andi",
+      assignedRoleLabel: "Driver",
+      stops: [],
+      currentByStop: {},
+      evidenceBySubmission: {},
+      pointTemperatures: [],
+    } as never);
+
+    const response = await exportEpod(new NextRequest("http://localhost/api/tms/epod/by-task/t1/export"), context);
+    expect(response.status).toBe(200);
+    expect(getAssignmentExportDataMock).toHaveBeenCalledWith("a1", "all");
+    const payload = (await response.json()) as {
+      data: { assignment: { status: string; taskStatusRaw: string } };
+    };
+    expect(payload.data.assignment.status).toBe("IN_PROGRESS");
+    expect(payload.data.assignment.taskStatusRaw).toBe("ENDED");
+  });
+
+  it("memakai snapshot Live Track saat FO selesai belum punya assignment e-POD", async () => {
+    mockProfile(["tms.epod.view"]);
+    getAssignmentByTaskMock.mockResolvedValue(null);
+    getSnapshotExportDataByTaskMock.mockResolvedValue({
+      assignment: {
+        id: "snapshot:t1",
+        taskId: "t1",
+        taskNumber: "FO-1",
+        status: "OPEN",
+        taskStatusRaw: "ENDED",
+        deliveryDoneCount: 0,
+        deliveryTotalCount: 2,
+      },
+      assignedName: null,
+      assignedRoleLabel: null,
+      stops: [],
+      currentByStop: {},
+      evidenceBySubmission: {},
+      pointTemperatures: [],
+    } as never);
+
+    const response = await exportEpod(new NextRequest("http://localhost/api/tms/epod/by-task/t1/export"), context);
+    expect(response.status).toBe(200);
+    expect(getSnapshotExportDataByTaskMock).toHaveBeenCalledWith("t1", "all");
+    const payload = (await response.json()) as {
+      data: { assignment: { id: string; status: string; taskStatusRaw: string } };
+    };
+    expect(payload.data.assignment.id).toBe("snapshot:t1");
+    expect(payload.data.assignment.status).toBe("OPEN");
+    expect(payload.data.assignment.taskStatusRaw).toBe("ENDED");
+  });
+
+  it("menolak snapshot Live Track bila FO belum selesai", async () => {
+    mockProfile(["tms.epod.view"]);
+    getAssignmentByTaskMock.mockResolvedValue(null);
+    getSnapshotExportDataByTaskMock.mockResolvedValue({
+      assignment: { id: "snapshot:t1", status: "OPEN", taskStatusRaw: "STARTED" },
+      assignedName: null,
+      assignedRoleLabel: null,
+      stops: [],
+      currentByStop: {},
+      evidenceBySubmission: {},
+      pointTemperatures: [],
+    } as never);
+
+    const response = await exportEpod(new NextRequest("http://localhost/api/tms/epod/by-task/t1/export"), context);
+    expect(response.status).toBe(409);
   });
 
   it("mengembalikan data ekspor tanpa cache saat e-POD selesai", async () => {

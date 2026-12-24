@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  canExportEpodReport,
   epodTripStatusLabel,
   formatDistance,
   formatEpodOperationalDate,
   haversineMeters,
+  isEpodReportComplete,
   normalizeEpodAssignment,
   normalizeEpodAssignmentList,
   normalizeEpodEvidence,
@@ -430,5 +432,30 @@ describe("epodTripStatusLabel", () => {
     expect(epodTripStatusLabel("CANCELED")).toBe("Dibatalkan vendor");
     expect(epodTripStatusLabel(null)).toBe("–");
     expect(epodTripStatusLabel("ngawur")).toBe("–");
+  });
+});
+
+describe("kelayakan export laporan e-POD", () => {
+  it("laporan lengkap hanya bila e-POD COMPLETED", () => {
+    expect(isEpodReportComplete({ status: "COMPLETED" })).toBe(true);
+    expect(isEpodReportComplete({ status: "IN_PROGRESS" })).toBe(false);
+    expect(isEpodReportComplete({ status: "OPEN" })).toBe(false);
+  });
+
+  it("FO selesai boleh diekspor meski e-POD belum lengkap atau kosong", () => {
+    expect(canExportEpodReport({ status: "IN_PROGRESS", taskStatusRaw: "ENDED" })).toBe(true);
+    expect(canExportEpodReport({ status: "OPEN", taskStatusRaw: "ended" })).toBe(true);
+    expect(canExportEpodReport({ status: "CANCELLED", taskStatusRaw: "ENDED" })).toBe(true);
+  });
+
+  it("e-POD selesai tetap boleh diekspor walau status FO belum tercatat selesai", () => {
+    expect(canExportEpodReport({ status: "COMPLETED", taskStatusRaw: "STARTED" })).toBe(true);
+    expect(canExportEpodReport({ status: "COMPLETED", taskStatusRaw: null })).toBe(true);
+  });
+
+  it("FO aktif dengan e-POD belum lengkap tidak boleh diekspor", () => {
+    expect(canExportEpodReport({ status: "IN_PROGRESS", taskStatusRaw: "STARTED" })).toBe(false);
+    expect(canExportEpodReport({ status: "OPEN", taskStatusRaw: "SCHEDULED" })).toBe(false);
+    expect(canExportEpodReport({ status: "OPEN", taskStatusRaw: "CANCELED" })).toBe(false);
   });
 });

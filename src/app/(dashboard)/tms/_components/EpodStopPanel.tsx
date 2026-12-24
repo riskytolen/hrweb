@@ -29,6 +29,7 @@ import { createClient } from "@/lib/supabase-browser";
 import { compressFile, formatFileSize } from "@/lib/file-compression";
 import {
   EPOD_PETUGAS_ROLE_LABELS,
+  canExportEpodReport,
   formatDistance,
   formatEpodOperationalDate,
   haversineMeters,
@@ -1151,7 +1152,7 @@ export default function EpodStopPanel({
     setSelectedStopId((prev) => (prev === stopId ? null : stopId));
   }, []);
 
-  /** Buat laporan PDF e-POD (hanya saat seluruh e-POD selesai). */
+  /** Buat laporan PDF e-POD (FO selesai atau seluruh e-POD selesai). */
   const exportPdf = useCallback(async () => {
     const taskId = detail?.assignment.taskId;
     if (!taskId) return;
@@ -1223,7 +1224,7 @@ export default function EpodStopPanel({
               {formatEpodOperationalDate(assignment.operationalDate, assignment.snapshotAt)}
             </span>
           </span>
-          {assignment.status === "COMPLETED" && (
+          {canExportEpodReport(assignment) && (
             <Button
               size="sm"
               variant="outline"
