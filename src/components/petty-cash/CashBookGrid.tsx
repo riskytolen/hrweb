@@ -890,7 +890,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
     (ledgerCount > 0 || !canInput);
   const fillerCount = Math.max(
     0,
-    12 -
+    24 -
       entries.length -
       (editing?.mode === "create" ? 1 : 0) -
       (showEmptyNotice ? 1 : 0),
@@ -1311,7 +1311,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
 
       <div
         ref={scrollRef}
-        className="max-h-[calc(100dvh-18.5rem)] min-h-[420px] overflow-auto overscroll-contain bg-card"
+        className="h-[calc(100dvh-11rem)] max-h-[920px] min-h-[640px] overflow-auto overscroll-contain bg-card"
       >
         <table className="w-full min-w-[1110px] table-fixed border-separate border-spacing-0 text-left">
           <colgroup>

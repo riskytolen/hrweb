@@ -108,7 +108,7 @@ function groupDisplayName(group: string): string {
 
 function LoadingGrid() {
   return (
-    <div className="min-h-[420px] bg-card" aria-hidden="true">
+    <div className="min-h-[640px] bg-card" aria-hidden="true">
       <div className="flex h-[33px] items-stretch border-b border-slate-300 bg-slate-50/80 dark:border-slate-700 dark:bg-slate-900/40">
         <div className="w-[88px] border-r border-slate-300 dark:border-slate-700" />
         <div className="w-8 border-r border-slate-300 dark:border-slate-700" />
@@ -125,11 +125,11 @@ function LoadingGrid() {
           </div>
         ))}
       </div>
-      {Array.from({ length: 8 }).map((_, rowIndex) => (
+      {Array.from({ length: 16 }).map((_, rowIndex) => (
         <div
           key={rowIndex}
           className="flex h-9 border-b border-slate-300 dark:border-slate-700"
-          style={{ opacity: 1 - rowIndex * 0.08 }}
+          style={{ opacity: Math.max(0.25, 1 - rowIndex * 0.045) }}
         >
           <div className="w-[42px] border-r border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-900" />
           {Array.from({ length: 10 }).map((_, colIndex) => (
