@@ -3,6 +3,7 @@ import { buildLedgerExportRows } from "@/lib/petty-cash-export";
 import {
   buildLedger,
   buildTransactionPayload,
+  buildUnitSelectOptions,
   entryMatchesFilters,
   filterLedger,
   findTopUpCategory,
@@ -18,7 +19,11 @@ import {
   type LedgerFilters,
   type LedgerTransaction,
 } from "@/lib/petty-cash";
-import type { DbPettyCashBagian, DbPettyCashCategory } from "@/lib/supabase";
+import type {
+  DbPettyCashBagian,
+  DbPettyCashCategory,
+  DbPettyCashUnit,
+} from "@/lib/supabase";
 
 const categories: DbPettyCashCategory[] = [
   {
@@ -62,6 +67,12 @@ const categories: DbPettyCashCategory[] = [
 const divisions: DbPettyCashBagian[] = [
   { id: 10, nama: "GUDANG", urutan: 1, status: "Aktif", created_at: "2027-01-01T00:00:00Z" },
   { id: 11, nama: "GA", urutan: 2, status: "Aktif", created_at: "2027-01-01T00:00:00Z" },
+];
+
+const units: DbPettyCashUnit[] = [
+  { id: 1, nama: "B 9073 TXW", urutan: 2, status: "Aktif", created_at: "2027-01-01T00:00:00Z" },
+  { id: 2, nama: "B 4159 EAH", urutan: 1, status: "Tidak Aktif", created_at: "2027-01-01T00:00:00Z" },
+  { id: 3, nama: "B 1141 ZKV", urutan: 3, status: "Aktif", created_at: "2027-01-01T00:00:00Z" },
 ];
 
 function tx(overrides: Partial<LedgerTransaction> & { id: number; tanggal: string }): LedgerTransaction {
@@ -286,7 +297,7 @@ describe("petty cash validation & format", () => {
 
   it("mengekspor UNIT tepat setelah Divisi tanpa menggeser kolom total", () => {
     const entries = buildLedger(
-      [tx({ unit: "TR-01", cash_out: 45_000 })],
+      [tx({ id: 1, tanggal: "2027-01-06", unit: "TR-01", cash_out: 45_000 })],
       categories,
       divisions,
       0,
@@ -300,6 +311,29 @@ describe("petty cash validation & format", () => {
     expect(rows[1][5]).toBe("TR-01");
     expect(rows[2]).toHaveLength(rows[0].length);
     expect(rows[2][8]).toBe(45_000);
+  });
+
+  it("menyusun pilihan UNIT dari master aktif dan mempertahankan unit transaksi lama", () => {
+    expect(buildUnitSelectOptions(units).map((option) => option.label)).toEqual([
+      "Pilih unit…",
+      "B 9073 TXW",
+      "B 1141 ZKV",
+    ]);
+
+    const inactive = buildUnitSelectOptions(units, "B 4159 EAH");
+    expect(inactive.map((option) => option.label)).toEqual([
+      "Pilih unit…",
+      "B 4159 EAH",
+      "B 9073 TXW",
+      "B 1141 ZKV",
+    ]);
+    expect(inactive[1].description).toBe("Tidak Aktif");
+
+    const legacy = buildUnitSelectOptions(units, "TR-01");
+    expect(legacy).toHaveLength(4);
+    expect(legacy.find((option) => option.value === "TR-01")).toMatchObject({
+      description: "Unit transaksi lama",
+    });
   });
 
   it("memvalidasi file bukti", () => {

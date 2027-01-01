@@ -25,10 +25,15 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { cn, localDateStr } from "@/lib/utils";
-import type { DbPettyCashBagian, DbPettyCashCategory } from "@/lib/supabase";
+import type {
+  DbPettyCashBagian,
+  DbPettyCashCategory,
+  DbPettyCashUnit,
+} from "@/lib/supabase";
 import {
   PETTY_CASH_RECEIPT_ACCEPT,
   PETTY_CASH_TOPUP_GROUP,
+  buildUnitSelectOptions,
   categoryGroupLabel,
   entryMatchesFilters,
   findTopUpCategory,
@@ -59,6 +64,7 @@ interface CashBookGridProps {
   ledgerCount: number;
   categories: DbPettyCashCategory[];
   divisions: DbPettyCashBagian[];
+  units: DbPettyCashUnit[];
   filters: LedgerFilters;
   totals: LedgerTotals;
   currentBalance: number;
@@ -262,6 +268,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
     ledgerCount,
     categories,
     divisions,
+    units,
     filters,
     totals,
     currentBalance,
@@ -331,6 +338,12 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
       )
       .sort((a, b) => a.urutan - b.urutan || a.nama.localeCompare(b.nama, "id"));
   }, [divisions, editing]);
+
+  const unitOptions = useMemo(() => {
+    const editingUnit =
+      editing?.mode === "edit" ? editing.original?.unit?.trim() ?? "" : "";
+    return buildUnitSelectOptions(units, editingUnit);
+  }, [editing, units]);
 
   const editingKey = editing
     ? editing.mode === "edit" && editing.entryId != null
@@ -457,7 +470,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
           tanggal: entry.tanggal,
           divisionId: entry.bagian_id ? String(entry.bagian_id) : "",
           categoryId: String(entry.category_id),
-          unit: entry.unit ?? "",
+          unit: entry.unit?.trim() ?? "",
           keterangan: entry.keterangan,
           amountIn: Number(entry.cash_in) || 0,
           amountOut: Number(entry.cash_out) || 0,
@@ -597,6 +610,13 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
         }),
         ["division"],
       );
+    },
+    [updateDraft],
+  );
+
+  const handleUnitChange = useCallback(
+    (value: string) => {
+      updateDraft((draft) => ({ ...draft, unit: value }));
     },
     [updateDraft],
   );
@@ -1070,23 +1090,21 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
           <td
             className={cn(
               GRID_LINE,
-              "p-0",
+              "relative p-0",
               activeCell?.rowKey === rowKey && activeCell.column === "unit" && "ring-2 ring-inset ring-primary",
             )}
+            onClick={() => setCellActive(rowKey, "unit")}
           >
-            <input
-              type="text"
-              data-grid-field="unit"
+            <SheetSelect
+              variant="cell"
+              dataGridField="unit"
               value={draft.unit}
               disabled={saving}
-              maxLength={100}
-              placeholder="Unit…"
-              aria-label="UNIT"
+              ariaLabel="UNIT"
+              placeholder="Pilih unit…"
               onFocus={() => setCellActive(rowKey, "unit")}
-              onChange={(event) =>
-                updateDraft((current) => ({ ...current, unit: event.target.value }))
-              }
-              className={cn(EDIT_INPUT, "placeholder:text-muted-foreground/55")}
+              onChange={handleUnitChange}
+              options={unitOptions}
             />
           </td>
 

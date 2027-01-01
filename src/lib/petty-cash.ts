@@ -2,6 +2,7 @@ import type {
   DbPettyCashBagian,
   DbPettyCashCategory,
   DbPettyCashTransaction,
+  DbPettyCashUnit,
 } from "./supabase";
 
 export const PETTY_CASH_RECEIPT_BUCKET = "petty-cash-receipts";
@@ -131,6 +132,42 @@ export function findTopUpCategory(
     ) ??
     null
   );
+}
+
+export interface UnitSelectOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+/**
+ * Pilihan UNIT transaksi: semua unit aktif, ditambah unit transaksi lama
+ * meskipun sudah nonaktif atau tidak lagi ada di master.
+ */
+export function buildUnitSelectOptions(
+  units: DbPettyCashUnit[],
+  currentUnit = "",
+): UnitSelectOption[] {
+  const selected = currentUnit.trim();
+  const sorted = [...units]
+    .filter((unit) => unit.status === "Aktif" || unit.nama === selected)
+    .sort((a, b) => a.urutan - b.urutan || a.nama.localeCompare(b.nama, "id"));
+  const options: UnitSelectOption[] = [
+    { value: "", label: "Pilih unit…" },
+    ...sorted.map((unit) => ({
+      value: unit.nama,
+      label: unit.nama,
+      description: unit.status === "Aktif" ? undefined : "Tidak Aktif",
+    })),
+  ];
+  if (selected && !sorted.some((unit) => unit.nama === selected)) {
+    options.push({
+      value: selected,
+      label: selected,
+      description: "Unit transaksi lama",
+    });
+  }
+  return options;
 }
 
 export function buildLedger(

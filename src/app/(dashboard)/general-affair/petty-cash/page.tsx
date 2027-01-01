@@ -20,6 +20,7 @@ import {
   Settings,
   Table2,
   Tags,
+  Truck,
   Wallet,
   X,
 } from "lucide-react";
@@ -35,6 +36,7 @@ import {
   type DbPettyCashCategory,
   type DbPettyCashSettings,
   type DbPettyCashTransaction,
+  type DbPettyCashUnit,
 } from "@/lib/supabase";
 import { fetchAllSupabaseRows } from "@/lib/supabase-pagination";
 import {
@@ -60,9 +62,13 @@ import SheetSelect from "@/components/petty-cash/SheetSelect";
 import TransactionDetailModal from "@/components/petty-cash/TransactionDetailModal";
 import VoidModal from "@/components/petty-cash/VoidModal";
 import SettingsModal from "@/components/petty-cash/SettingsModal";
-import { CategorySheet, DivisionSheet } from "@/components/petty-cash/MasterSheets";
+import {
+  CategorySheet,
+  DivisionSheet,
+  UnitSheet,
+} from "@/components/petty-cash/MasterSheets";
 
-type ActiveSheet = "buku-kas" | "kategori" | "divisi";
+type ActiveSheet = "buku-kas" | "kategori" | "divisi" | "unit";
 type NotifyType = "success" | "error";
 
 interface ToastState {
@@ -84,12 +90,14 @@ const SHEET_TABS: { key: ActiveSheet; label: string; icon: typeof Table2 }[] = [
   { key: "buku-kas", label: "Buku Kas", icon: Table2 },
   { key: "kategori", label: "Kategori", icon: Tags },
   { key: "divisi", label: "Divisi", icon: Building2 },
+  { key: "unit", label: "Unit", icon: Truck },
 ];
 
 const SHEET_TITLES: Record<ActiveSheet, string> = {
   "buku-kas": "Buku Kas",
   kategori: "Kategori",
   divisi: "Divisi",
+  unit: "Unit",
 };
 
 const FILTER_GROUP_ORDER = [
@@ -158,6 +166,7 @@ export default function PettyCashPage() {
   const [transactions, setTransactions] = useState<LedgerTransaction[]>([]);
   const [categories, setCategories] = useState<DbPettyCashCategory[]>([]);
   const [divisions, setDivisions] = useState<DbPettyCashBagian[]>([]);
+  const [units, setUnits] = useState<DbPettyCashUnit[]>([]);
   const [settings, setSettings] = useState<DbPettyCashSettings | null>(null);
 
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>("buku-kas");
@@ -239,6 +248,20 @@ export default function PettyCashPage() {
     setDivisions(rows);
   }, []);
 
+  const fetchUnits = useCallback(async () => {
+    const rows = await fetchAllSupabaseRows<DbPettyCashUnit>(
+      (from, to) =>
+        supabase
+          .from("petty_cash_units")
+          .select("*")
+          .order("urutan", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Gagal mengambil unit Petty Cash.",
+    );
+    setUnits(rows);
+  }, []);
+
   const fetchSettings = useCallback(async () => {
     const { data, error } = await supabase
       .from("petty_cash_settings")
@@ -250,8 +273,20 @@ export default function PettyCashPage() {
   }, []);
 
   const loadAll = useCallback(async () => {
-    await Promise.all([fetchTransactions(), fetchCategories(), fetchDivisions(), fetchSettings()]);
-  }, [fetchTransactions, fetchCategories, fetchDivisions, fetchSettings]);
+    await Promise.all([
+      fetchTransactions(),
+      fetchCategories(),
+      fetchDivisions(),
+      fetchUnits(),
+      fetchSettings(),
+    ]);
+  }, [
+    fetchTransactions,
+    fetchCategories,
+    fetchDivisions,
+    fetchUnits,
+    fetchSettings,
+  ]);
 
   useEffect(() => {
     if (authLoading || permLevel === "none") return;
@@ -526,7 +561,9 @@ export default function PettyCashPage() {
                     ? `Lembar kerja keuangan · ${ledger.length} baris`
                     : activeSheet === "kategori"
                       ? "Master kategori pengeluaran & top-up"
-                      : "Master divisi pengeluaran"}
+                      : activeSheet === "divisi"
+                        ? "Master divisi pengeluaran"
+                        : "Master unit Petty Cash"}
                 </p>
               </div>
             </div>
@@ -750,6 +787,13 @@ export default function PettyCashPage() {
               onRefresh={fetchDivisions}
               notify={notify}
             />
+          ) : activeSheet === "unit" ? (
+            <UnitSheet
+              units={units}
+              canEdit={canEdit}
+              onRefresh={fetchUnits}
+              notify={notify}
+            />
           ) : (
             <CashBookGrid
               ref={gridRef}
@@ -757,6 +801,7 @@ export default function PettyCashPage() {
               ledgerCount={ledger.length}
               categories={categories}
               divisions={divisions}
+              units={units}
               filters={filters}
               totals={totals}
               currentBalance={currentBalance}
@@ -822,8 +867,10 @@ export default function PettyCashPage() {
                 </>
               ) : activeSheet === "kategori" ? (
                 <span>Master kategori Petty Cash</span>
-              ) : (
+              ) : activeSheet === "divisi" ? (
                 <span>Master divisi Petty Cash</span>
+              ) : (
+                <span>Master unit Petty Cash</span>
               )}
             </div>
           </div>

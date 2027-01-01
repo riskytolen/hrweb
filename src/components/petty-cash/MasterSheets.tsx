@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Building2, Loader2, Pencil, Plus, Tags } from "lucide-react";
+import { Building2, Loader2, Pencil, Plus, Tags, Truck } from "lucide-react";
 import Modal from "@/components/ui/Modal";
 import ModalHeader from "@/components/ui/ModalHeader";
 import ModalBody from "@/components/ui/ModalBody";
@@ -10,7 +10,12 @@ import Button from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import { cn } from "@/lib/utils";
-import { supabase, type DbPettyCashBagian, type DbPettyCashCategory } from "@/lib/supabase";
+import {
+  supabase,
+  type DbPettyCashBagian,
+  type DbPettyCashCategory,
+  type DbPettyCashUnit,
+} from "@/lib/supabase";
 import { logAudit } from "@/lib/audit";
 import { CATEGORY_SHEET_COLUMNS } from "@/lib/petty-cash";
 
@@ -780,6 +785,311 @@ export function DivisionSheet({
                 </>
               ) : (
                 "Simpan Divisi"
+              )}
+            </Button>
+          </ModalFooter>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+// ─── Sheet Unit ──────────────────────────────────────────────────────────────
+
+interface UnitSheetProps {
+  units: DbPettyCashUnit[];
+  canEdit: boolean;
+  onRefresh: () => Promise<void>;
+  notify: NotifyFn;
+}
+
+interface UnitDraftState {
+  mode: "add" | "edit";
+  unit?: DbPettyCashUnit;
+}
+
+export function UnitSheet({
+  units,
+  canEdit,
+  onRefresh,
+  notify,
+}: UnitSheetProps) {
+  const [draft, setDraft] = useState<UnitDraftState | null>(null);
+  const [nama, setNama] = useState("");
+  const [status, setStatus] = useState<"Aktif" | "Tidak Aktif">("Aktif");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const sorted = useMemo(
+    () =>
+      [...units].sort(
+        (a, b) => a.urutan - b.urutan || a.nama.localeCompare(b.nama, "id"),
+      ),
+    [units],
+  );
+
+  const openAdd = () => {
+    setDraft({ mode: "add" });
+    setNama("");
+    setStatus("Aktif");
+    setError(null);
+  };
+
+  const openEdit = (unit: DbPettyCashUnit) => {
+    setDraft({ mode: "edit", unit });
+    setNama(unit.nama);
+    setStatus(unit.status);
+    setError(null);
+  };
+
+  const closeDraft = () => {
+    if (saving) return;
+    setDraft(null);
+    setError(null);
+  };
+
+  const handleSave = async () => {
+    if (!draft || saving) return;
+    const cleaned = nama.trim().toUpperCase();
+    if (!cleaned) {
+      setError("Nama unit wajib diisi.");
+      return;
+    }
+    if (cleaned.length > 100) {
+      setError("Nama unit maksimal 100 karakter.");
+      return;
+    }
+    const duplicate = units.find(
+      (unit) =>
+        unit.id !== draft.unit?.id &&
+        unit.nama.trim().toLowerCase() === cleaned.toLowerCase(),
+    );
+    if (duplicate) {
+      setError(`Unit "${cleaned}" sudah ada.`);
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      if (draft.mode === "edit" && draft.unit) {
+        const { error: updateError } = await supabase
+          .from("petty_cash_units")
+          .update({ nama: cleaned, status })
+          .eq("id", draft.unit.id);
+        if (updateError) throw new Error(updateError.message);
+
+        await logAudit({
+          supabase,
+          action: "update",
+          entityType: "petty_cash_units",
+          entityId: draft.unit.id,
+          entityLabel: cleaned,
+          oldData: { nama: draft.unit.nama, status: draft.unit.status },
+          newData: { nama: cleaned, status },
+        });
+        notify("success", "Unit Diperbarui", cleaned);
+      } else {
+        const maxOrder = units.reduce(
+          (max, unit) => Math.max(max, unit.urutan),
+          0,
+        );
+        const { data, error: insertError } = await supabase
+          .from("petty_cash_units")
+          .insert({ nama: cleaned, urutan: maxOrder + 1, status: "Aktif" })
+          .select("*")
+          .single();
+        if (insertError) throw new Error(insertError.message);
+
+        await logAudit({
+          supabase,
+          action: "create",
+          entityType: "petty_cash_units",
+          entityId: data?.id ?? null,
+          entityLabel: cleaned,
+          newData: { nama: cleaned, status: "Aktif" },
+        });
+        notify("success", "Unit Ditambahkan", cleaned);
+      }
+      await onRefresh();
+      setDraft(null);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Gagal menyimpan unit.";
+      setError(message);
+      notify("error", "Gagal Menyimpan", message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const titleId = "petty-cash-unit-modal-title";
+  const activeCount = sorted.filter((unit) => unit.status === "Aktif").length;
+
+  return (
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[620px] border-collapse text-left">
+          <thead>
+            <tr className="bg-muted/70 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+              <th className="w-16 border-b border-r border-border/70 px-3 py-3 text-center">No.</th>
+              <th className="border-b border-r border-border/70 px-3 py-3">Nama Unit</th>
+              <th className="w-36 border-b border-r border-border/70 px-3 py-3">Status</th>
+              {canEdit && (
+                <th className="w-24 border-b border-border/70 px-3 py-3 text-center">Aksi</th>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={canEdit ? 4 : 3}
+                  className="h-48 border-b border-border/60 px-4 text-center text-sm text-muted-foreground"
+                >
+                  Belum ada unit.
+                </td>
+              </tr>
+            ) : (
+              sorted.map((unit, index) => (
+                <tr
+                  key={unit.id}
+                  className="group border-b border-border/60 text-sm hover:bg-primary/[0.03]"
+                >
+                  <td className="border-r border-border/60 px-3 py-2.5 text-center font-mono text-xs text-muted-foreground">
+                    {index + 1}
+                  </td>
+                  <td
+                    className={cn(
+                      "border-r border-border/60 px-3 py-2.5 font-medium text-foreground",
+                      unit.status !== "Aktif" && "text-muted-foreground line-through",
+                    )}
+                  >
+                    {unit.nama}
+                  </td>
+                  <td className="border-r border-border/60 px-3 py-2.5">
+                    <span
+                      className={cn(
+                        "inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+                        unit.status === "Aktif"
+                          ? "bg-success/10 text-success"
+                          : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {unit.status}
+                    </span>
+                  </td>
+                  {canEdit && (
+                    <td className="px-3 py-2.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(unit)}
+                        title={`Ubah ${unit.nama}`}
+                        aria-label={`Ubah unit ${unit.nama}`}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <Truck className="h-3.5 w-3.5" />
+          {activeCount} aktif dari {sorted.length} unit
+        </span>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={openAdd}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Tambah Unit
+          </button>
+        )}
+      </div>
+
+      {draft && (
+        <Modal
+          onClose={closeDraft}
+          closeDisabled={saving}
+          labelledBy={titleId}
+          panelClassName="sm:max-w-lg"
+        >
+          <ModalHeader
+            titleId={titleId}
+            eyebrow="Unit · Master"
+            title={draft.mode === "edit" ? "Ubah Unit" : "Tambah Unit"}
+            description="Nama unit dipakai pada pilihan UNIT transaksi Petty Cash."
+            icon={
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <Truck className="h-5 w-5" />
+              </span>
+            }
+            onClose={closeDraft}
+            closeDisabled={saving}
+          />
+          <ModalBody className="space-y-4">
+            <div>
+              <label
+                htmlFor="petty-cash-unit-name"
+                className="mb-1.5 block text-xs font-semibold text-foreground"
+              >
+                Nama unit <span className="text-danger">*</span>
+              </label>
+              <Input
+                id="petty-cash-unit-name"
+                value={nama}
+                onChange={(event) => setNama(event.target.value)}
+                placeholder="Contoh: B 1234 ABC"
+                maxLength={100}
+                disabled={saving}
+                autoFocus
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                Status
+              </label>
+              <Select
+                value={status}
+                onChange={(value) => setStatus(value as "Aktif" | "Tidak Aktif")}
+                options={STATUS_OPTIONS}
+                portal
+                disabled={saving}
+                ariaLabel="Status unit"
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Unit nonaktif tetap tampil pada transaksi lama, tetapi tidak muncul untuk transaksi baru.
+              </p>
+            </div>
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-danger/25 bg-danger/[0.06] px-3.5 py-3 text-xs font-medium text-danger"
+              >
+                {error}
+              </div>
+            )}
+          </ModalBody>
+          <ModalFooter align="end">
+            <Button variant="outline" onClick={closeDraft} disabled={saving}>
+              Batal
+            </Button>
+            <Button onClick={handleSave} disabled={saving || !nama.trim()} className="min-w-[140px]">
+              {saving ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Menyimpan...
+                </>
+              ) : (
+                "Simpan Unit"
               )}
             </Button>
           </ModalFooter>
