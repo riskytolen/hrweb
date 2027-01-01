@@ -241,7 +241,7 @@ export default function SheetSelect({
           "flex w-full items-center gap-2 rounded-lg border bg-card px-3 text-left font-medium shadow-none outline-none transition-all",
           variant === "form"
             ? "h-11 rounded-xl text-base sm:text-sm"
-            : "h-10 text-sm sm:h-8 sm:gap-1.5 sm:rounded-md sm:px-2 sm:text-[11px]",
+            : "h-10 gap-1.5 px-2 text-xs sm:h-8 sm:gap-1.5 sm:rounded-md sm:px-2 sm:text-[11px]",
           disabled
             ? "cursor-not-allowed border-border/70 bg-muted/40 text-muted-foreground opacity-55"
             : hasError

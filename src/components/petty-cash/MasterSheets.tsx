@@ -217,7 +217,7 @@ export function CategorySheet({
 
   return (
     <>
-      <div className="hidden overflow-x-auto lg:block">
+      <div className="overflow-x-auto">
         <div className="grid min-w-[980px] grid-cols-5">
           {CATEGORY_SHEET_COLUMNS.map((column) => {
             const columnItems = grouped.get(column.key) ?? [];
@@ -364,115 +364,6 @@ export function CategorySheet({
         </div>
       </div>
 
-      <div className="divide-y divide-border/70 lg:hidden">
-        {CATEGORY_SHEET_COLUMNS.map((column) => {
-          const columnItems = grouped.get(column.key) ?? [];
-          const isMultiSection = column.sections.length > 1;
-          return (
-            <section
-              key={column.key}
-              aria-label={`${column.topLabel} ${column.title}`}
-              className="bg-card"
-            >
-              <div
-                className="border-t-[3px] bg-muted/70 px-3 py-2.5"
-                style={{ borderTopColor: column.color }}
-              >
-                <p
-                  className="text-xs font-bold uppercase tracking-[0.08em]"
-                  style={{ color: column.color }}
-                >
-                  {column.topLabel !== column.title
-                    ? `${column.topLabel} · ${column.title}`
-                    : column.title}
-                </p>
-                <p className="mt-0.5 text-[10px] text-muted-foreground">
-                  {columnItems.filter((item) => item.status === "Aktif").length} aktif
-                </p>
-              </div>
-
-              {column.sections.map((section) => {
-                const items = columnItems.filter(
-                  (item) => (item.subgrup ?? null) === section.key,
-                );
-                return (
-                  <div key={section.key ?? "all"}>
-                    {isMultiSection && (
-                      <div
-                        className="flex items-center justify-between border-t border-border/50 px-3 py-1"
-                        style={{ backgroundColor: `${column.color}12` }}
-                      >
-                        <span
-                          className="text-[10px] font-bold uppercase tracking-[0.14em]"
-                          style={{ color: column.color }}
-                        >
-                          {section.label}
-                        </span>
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => openAdd(column.key, section.key)}
-                            title={`Tambah item ${column.title} ${section.label}`}
-                            aria-label={`Tambah item ${column.title} ${section.label}`}
-                            className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground active:bg-card active:text-primary"
-                          >
-                            <Plus className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    {items.length === 0 ? (
-                      <p className="border-t border-border/50 px-3 py-2.5 text-[11px] italic text-muted-foreground">
-                        Belum ada item
-                      </p>
-                    ) : (
-                      items.map((category) => (
-                        <div
-                          key={category.id}
-                          className="flex min-h-11 items-center justify-between gap-2 border-t border-border/50 px-3 py-1.5"
-                        >
-                          <span
-                            className={cn(
-                              "min-w-0 break-words text-xs font-medium leading-snug text-foreground",
-                              category.status !== "Aktif" &&
-                                "text-muted-foreground line-through",
-                            )}
-                          >
-                            {category.nama}
-                          </span>
-                          {canEdit && (
-                            <button
-                              type="button"
-                              onClick={() => openEdit(category)}
-                              title={`Ubah ${category.nama}`}
-                              aria-label={`Ubah kategori ${category.nama}`}
-                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground active:bg-primary/10 active:text-primary"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                );
-              })}
-
-              {canEdit && !isMultiSection && (
-                <button
-                  type="button"
-                  onClick={() => openAdd(column.key, null)}
-                  className="flex min-h-11 w-full items-center gap-1.5 border-t border-dashed border-border/70 px-3 py-2 text-left text-xs font-semibold text-muted-foreground active:bg-primary/[0.03] active:text-primary"
-                >
-                  <Plus className="h-4 w-4" />
-                  Tambah item
-                </button>
-              )}
-            </section>
-          );
-        })}
-      </div>
-
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Tags className="h-3.5 w-3.5" />
@@ -522,7 +413,6 @@ export function CategorySheet({
                 maxLength={90}
                 disabled={saving}
                 autoFocus
-                className="text-base sm:text-sm"
               />
             </div>
 
@@ -579,19 +469,10 @@ export function CategorySheet({
             )}
           </ModalBody>
           <ModalFooter align="end">
-            <Button
-              variant="outline"
-              onClick={closeDraft}
-              disabled={saving}
-              className="h-11 w-full sm:h-auto sm:w-auto"
-            >
+            <Button variant="outline" onClick={closeDraft} disabled={saving}>
               Batal
             </Button>
-            <Button
-              onClick={handleSave}
-              disabled={saving || !nama.trim()}
-              className="h-11 w-full sm:h-auto sm:w-auto sm:min-w-[140px]"
-            >
+            <Button onClick={handleSave} disabled={saving || !nama.trim()} className="min-w-[140px]">
               {saving ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -741,58 +622,7 @@ export function DivisionSheet({
 
   return (
     <>
-      <ul className="divide-y divide-border/60 lg:hidden">
-        {sorted.length === 0 ? (
-          <li className="px-4 py-12 text-center text-sm text-muted-foreground">
-            Belum ada divisi.
-          </li>
-        ) : (
-          sorted.map((division, index) => (
-            <li
-              key={division.id}
-              className="flex min-h-[52px] items-center gap-3 px-3 py-2"
-            >
-              <span className="w-6 shrink-0 text-center font-mono text-[11px] text-muted-foreground">
-                {index + 1}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p
-                  className={cn(
-                    "break-words text-[13px] font-medium leading-snug text-foreground",
-                    division.status !== "Aktif" &&
-                      "text-muted-foreground line-through",
-                  )}
-                >
-                  {division.nama}
-                </p>
-                <span
-                  className={cn(
-                    "mt-1 inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
-                    division.status === "Aktif"
-                      ? "bg-success/10 text-success"
-                      : "bg-muted text-muted-foreground",
-                  )}
-                >
-                  {division.status}
-                </span>
-              </div>
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => openEdit(division)}
-                  title={`Ubah ${division.nama}`}
-                  aria-label={`Ubah divisi ${division.nama}`}
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground active:bg-primary/10 active:text-primary"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-              )}
-            </li>
-          ))
-        )}
-      </ul>
-
-      <div className="hidden overflow-x-auto lg:block">
+      <div className="overflow-x-auto">
         <table className="w-full min-w-[620px] border-collapse text-left">
           <thead>
             <tr className="bg-muted/70 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
@@ -872,7 +702,7 @@ export function DivisionSheet({
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary active:bg-muted lg:h-auto lg:w-auto lg:justify-start lg:rounded-md lg:px-2.5 lg:py-1.5"
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary"
           >
             <Plus className="h-3.5 w-3.5" />
             Tambah Divisi
@@ -916,7 +746,6 @@ export function DivisionSheet({
                 maxLength={80}
                 disabled={saving}
                 autoFocus
-                className="text-base sm:text-sm"
               />
             </div>
             <div>
@@ -945,19 +774,10 @@ export function DivisionSheet({
             )}
           </ModalBody>
           <ModalFooter align="end">
-            <Button
-              variant="outline"
-              onClick={closeDraft}
-              disabled={saving}
-              className="h-11 w-full sm:h-auto sm:w-auto"
-            >
+            <Button variant="outline" onClick={closeDraft} disabled={saving}>
               Batal
             </Button>
-            <Button
-              onClick={handleSave}
-              disabled={saving || !nama.trim()}
-              className="h-11 w-full sm:h-auto sm:w-auto sm:min-w-[140px]"
-            >
+            <Button onClick={handleSave} disabled={saving || !nama.trim()} className="min-w-[140px]">
               {saving ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1107,58 +927,7 @@ export function UnitSheet({
 
   return (
     <>
-      <ul className="divide-y divide-border/60 lg:hidden">
-        {sorted.length === 0 ? (
-          <li className="px-4 py-12 text-center text-sm text-muted-foreground">
-            Belum ada unit.
-          </li>
-        ) : (
-          sorted.map((unit, index) => (
-            <li
-              key={unit.id}
-              className="flex min-h-[52px] items-center gap-3 px-3 py-2"
-            >
-              <span className="w-6 shrink-0 text-center font-mono text-[11px] text-muted-foreground">
-                {index + 1}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p
-                  className={cn(
-                    "break-words text-[13px] font-medium leading-snug text-foreground",
-                    unit.status !== "Aktif" &&
-                      "text-muted-foreground line-through",
-                  )}
-                >
-                  {unit.nama}
-                </p>
-                <span
-                  className={cn(
-                    "mt-1 inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
-                    unit.status === "Aktif"
-                      ? "bg-success/10 text-success"
-                      : "bg-muted text-muted-foreground",
-                  )}
-                >
-                  {unit.status}
-                </span>
-              </div>
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => openEdit(unit)}
-                  title={`Ubah ${unit.nama}`}
-                  aria-label={`Ubah unit ${unit.nama}`}
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground active:bg-primary/10 active:text-primary"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-              )}
-            </li>
-          ))
-        )}
-      </ul>
-
-      <div className="hidden overflow-x-auto lg:block">
+      <div className="overflow-x-auto">
         <table className="w-full min-w-[620px] border-collapse text-left">
           <thead>
             <tr className="bg-muted/70 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
@@ -1238,7 +1007,7 @@ export function UnitSheet({
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary active:bg-muted lg:h-auto lg:w-auto lg:justify-start lg:rounded-md lg:px-2.5 lg:py-1.5"
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary"
           >
             <Plus className="h-3.5 w-3.5" />
             Tambah Unit
@@ -1282,7 +1051,6 @@ export function UnitSheet({
                 maxLength={100}
                 disabled={saving}
                 autoFocus
-                className="text-base sm:text-sm"
               />
             </div>
             <div>
@@ -1311,19 +1079,10 @@ export function UnitSheet({
             )}
           </ModalBody>
           <ModalFooter align="end">
-            <Button
-              variant="outline"
-              onClick={closeDraft}
-              disabled={saving}
-              className="h-11 w-full sm:h-auto sm:w-auto"
-            >
+            <Button variant="outline" onClick={closeDraft} disabled={saving}>
               Batal
             </Button>
-            <Button
-              onClick={handleSave}
-              disabled={saving || !nama.trim()}
-              className="h-11 w-full sm:h-auto sm:w-auto sm:min-w-[140px]"
-            >
+            <Button onClick={handleSave} disabled={saving || !nama.trim()} className="min-w-[140px]">
               {saving ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />

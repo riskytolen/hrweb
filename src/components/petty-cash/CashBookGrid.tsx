@@ -25,7 +25,6 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { cn, localDateStr } from "@/lib/utils";
-import { useMediaQuery } from "@/lib/use-media-query";
 import type {
   DbPettyCashBagian,
   DbPettyCashCategory,
@@ -47,20 +46,12 @@ import {
   type LedgerFilters,
   type LedgerTotals,
   type TransactionDraft,
+  type TransactionFieldErrors,
 } from "@/lib/petty-cash";
 import { savePettyCashTransaction } from "@/lib/petty-cash-transactions";
+import { clampZoomPercent } from "@/lib/petty-cash-zoom";
 import SheetDatePicker from "@/components/petty-cash/SheetDatePicker";
 import SheetSelect from "@/components/petty-cash/SheetSelect";
-import {
-  MobileCashBookEditor,
-  MobileCashBookList,
-} from "@/components/petty-cash/MobileCashBook";
-import type {
-  EditingState,
-  EntryDraft,
-  GridField,
-  GridFieldErrors,
-} from "@/components/petty-cash/cash-book-types";
 
 type NotifyFn = (type: "success" | "error", title: string, message?: string) => void;
 
@@ -78,10 +69,10 @@ interface CashBookGridProps {
   filters: LedgerFilters;
   totals: LedgerTotals;
   currentBalance: number;
-  lowBalance: boolean;
   canInput: boolean;
   canEdit: boolean;
   hasActiveFilter: boolean;
+  zoomPercent: number;
   onSaved: () => Promise<void>;
   onResetFilters: () => void;
   onOpenReceipt: (entry: LedgerEntry) => void;
@@ -113,8 +104,32 @@ const HEADER_CELL =
 const ROW_GUTTER =
   "sticky left-0 z-10 border-b border-r border-slate-300 bg-slate-50 text-center font-mono text-[10px] text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400";
 const EDIT_INPUT =
-  "h-9 w-full bg-transparent px-2.5 text-[11.5px] text-foreground outline-none focus:ring-2 focus:ring-inset focus:ring-primary disabled:cursor-not-allowed disabled:bg-muted/30 disabled:text-muted-foreground/55";
+  "h-9 w-full bg-transparent px-2.5 text-base text-foreground outline-none focus:ring-2 focus:ring-inset focus:ring-primary disabled:cursor-not-allowed disabled:bg-muted/30 disabled:text-muted-foreground/55 sm:text-[11.5px]";
 const ERROR_CELL = "bg-danger/[0.055] ring-2 ring-inset ring-danger/65";
+
+type Direction = "income" | "expense" | null;
+
+interface EntryDraft {
+  tanggal: string;
+  divisionId: string;
+  categoryId: string;
+  unit: string;
+  keterangan: string;
+  amountIn: number;
+  amountOut: number;
+  direction: Direction;
+  file: File | null;
+}
+
+interface EditingState {
+  mode: "create" | "edit";
+  entryId?: number;
+  original?: LedgerEntry;
+  draft: EntryDraft;
+}
+
+type GridFieldErrors = TransactionFieldErrors & { receipt?: string };
+type GridField = "tanggal" | "kategori" | "divisi" | "unit" | "keterangan" | "masuk" | "keluar" | "bukti";
 
 interface ActiveCell {
   rowKey: string;
@@ -215,7 +230,7 @@ function AmountCellInput({
       }}
       onBlur={onBlur}
       className={cn(
-        "h-9 w-full bg-transparent px-2.5 text-right font-mono text-[11.5px] tabular-nums text-foreground outline-none focus:ring-2 focus:ring-inset focus:ring-primary disabled:cursor-not-allowed disabled:bg-muted/30 disabled:text-muted-foreground/55",
+        "h-9 w-full bg-transparent px-2.5 text-right font-mono text-base tabular-nums text-foreground outline-none focus:ring-2 focus:ring-inset focus:ring-primary disabled:cursor-not-allowed disabled:bg-muted/30 disabled:text-muted-foreground/55 sm:text-[11.5px]",
         className,
       )}
     />
@@ -259,10 +274,10 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
     filters,
     totals,
     currentBalance,
-    lowBalance,
     canInput,
     canEdit,
     hasActiveFilter,
+    zoomPercent,
     onSaved,
     onResetFilters,
     onOpenReceipt,
@@ -274,9 +289,12 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
   ref,
 ) {
   const { user } = useAuth();
-  const isMobile = useMediaQuery("(max-width: 1023px)");
+  const zoomScale = clampZoomPercent(zoomPercent) / 100;
+  const zoomScaleRef = useRef(zoomScale);
+  useLayoutEffect(() => {
+    zoomScaleRef.current = zoomScale;
+  }, [zoomScale]);
   const rootRef = useRef<HTMLDivElement>(null);
-  const mobileFormRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const newRowRef = useRef<HTMLTableRowElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -347,40 +365,38 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
     : null;
 
   const focusField = useCallback((field: GridField, reveal = false) => {
-    const target =
-      rootRef.current?.querySelector<HTMLElement>(`[data-grid-field="${field}"]`) ??
-      mobileFormRef.current?.querySelector<HTMLElement>(
-        `[data-grid-field="${field}"]`,
-      );
+    const target = rootRef.current?.querySelector<HTMLElement>(
+      `[data-grid-field="${field}"]`,
+    );
     if (!target) return;
     target.focus({ preventScroll: true });
-
-    if (mobileFormRef.current?.contains(target)) {
-      if (reveal) target.scrollIntoView({ block: "center", inline: "nearest" });
-      return;
-    }
 
     if (!reveal) return;
     const scroller = scrollRef.current;
     const cell = target.closest("td");
     if (!scroller || !cell) return;
 
+    const activeScale = zoomScaleRef.current || 1;
     const cellRect = cell.getBoundingClientRect();
     const scrollerRect = scroller.getBoundingClientRect();
-    const stickyLeft = 42;
-    const stickyHeader = 52;
-    const stickyFooter = 36;
+    const stickyLeft = 42 * activeScale;
+    const stickyHeader = 52 * activeScale;
+    const stickyFooter = 36 * activeScale;
 
     if (cellRect.left < scrollerRect.left + stickyLeft) {
-      scroller.scrollLeft -= scrollerRect.left + stickyLeft - cellRect.left;
+      scroller.scrollLeft -=
+        (scrollerRect.left + stickyLeft - cellRect.left) / activeScale;
     } else if (cellRect.right > scrollerRect.right) {
-      scroller.scrollLeft += cellRect.right - scrollerRect.right;
+      scroller.scrollLeft +=
+        (cellRect.right - scrollerRect.right) / activeScale;
     }
 
     if (cellRect.top < scrollerRect.top + stickyHeader) {
-      scroller.scrollTop -= scrollerRect.top + stickyHeader - cellRect.top;
+      scroller.scrollTop -=
+        (scrollerRect.top + stickyHeader - cellRect.top) / activeScale;
     } else if (cellRect.bottom > scrollerRect.bottom - stickyFooter) {
-      scroller.scrollTop += cellRect.bottom - (scrollerRect.bottom - stickyFooter);
+      scroller.scrollTop +=
+        (cellRect.bottom - (scrollerRect.bottom - stickyFooter)) / activeScale;
     }
   }, []);
 
@@ -435,12 +451,9 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
     setFieldErrors({});
     setFormError(null);
     setActiveCell({ rowKey: "new", column: "tanggal" });
-    setEditing({
-      mode: "create",
-      draft: isMobile ? { ...emptyDraft(), direction: "expense" } : emptyDraft(),
-    });
+    setEditing({ mode: "create", draft: emptyDraft() });
     onEditingChange?.(true);
-  }, [canInput, editing, focusField, isMobile, notify, onEditingChange, saving]);
+  }, [canInput, editing, focusField, notify, onEditingChange, saving]);
 
   const startEdit = useCallback(
     (entry: LedgerEntry) => {
@@ -621,103 +634,6 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
     [updateDraft],
   );
 
-  const handleMobileDateChange = useCallback(
-    (value: string) => {
-      updateDraft((draft) => ({ ...draft, tanggal: value }), ["tanggal"]);
-    },
-    [updateDraft],
-  );
-
-  const handleMobileCategoryChange = useCallback(
-    (value: string) => {
-      updateDraft(
-        (draft) => ({
-          ...draft,
-          categoryId: value,
-          direction: draft.direction ?? "expense",
-        }),
-        ["category"],
-      );
-    },
-    [updateDraft],
-  );
-
-  const handleMobileDivisionChange = useCallback(
-    (value: string) => {
-      updateDraft(
-        (draft) => ({
-          ...draft,
-          divisionId: value,
-          direction: "expense",
-        }),
-        ["division"],
-      );
-    },
-    [updateDraft],
-  );
-
-  const handleMobileKeteranganChange = useCallback(
-    (value: string) => {
-      updateDraft((draft) => ({ ...draft, keterangan: value }), ["keterangan"]);
-    },
-    [updateDraft],
-  );
-
-  const handleMobileDirectionChange = useCallback(
-    (direction: "expense" | "income") => {
-      updateDraft(
-        (draft) => {
-          if (direction === "income") {
-            return {
-              ...draft,
-              direction: "income",
-              categoryId:
-                incomeCategoryId != null ? String(incomeCategoryId) : "",
-              amountIn: draft.amountIn > 0 ? draft.amountIn : draft.amountOut,
-              amountOut: 0,
-              divisionId: "",
-            };
-          }
-          return {
-            ...draft,
-            direction: "expense",
-            categoryId:
-              draft.categoryId === String(incomeCategoryId)
-                ? ""
-                : draft.categoryId,
-            amountOut: draft.amountOut > 0 ? draft.amountOut : draft.amountIn,
-            amountIn: 0,
-          };
-        },
-        direction === "income"
-          ? ["amount", "category", "division"]
-          : ["amount"],
-      );
-    },
-    [incomeCategoryId, updateDraft],
-  );
-
-  const handleMobileAmountChange = useCallback(
-    (next: number) => {
-      updateDraft((draft) => {
-        if (draft.direction === "income") {
-          return { ...draft, amountIn: next, amountOut: 0 };
-        }
-        return {
-          ...draft,
-          direction: "expense",
-          amountOut: next,
-          amountIn: 0,
-        };
-      }, ["amount"]);
-    },
-    [updateDraft],
-  );
-
-  const handleMobileRemoveReceipt = useCallback(() => {
-    updateDraft((draft) => ({ ...draft, file: null }), ["receipt"]);
-  }, [updateDraft]);
-
   const pickReceipt = (file: File | null) => {
     if (!file) return;
     const receiptError = validateReceiptFile(file);
@@ -791,9 +707,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
             ? "masuk"
             : draft.direction === "expense"
               ? "keluar"
-              : isMobile
-                ? "keluar"
-                : "masuk"
+              : "masuk"
           : nextErrors.category
             ? "kategori"
             : nextErrors.division
@@ -801,9 +715,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
               : nextErrors.keterangan
                 ? "keterangan"
                 : null;
-      if (firstField) {
-        window.requestAnimationFrame(() => focusField(firstField, true));
-      }
+      if (firstField) focusField(firstField, true);
       return;
     }
 
@@ -1019,9 +931,10 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
     entries.length === 0 &&
     editing?.mode !== "create" &&
     (ledgerCount > 0 || !canInput);
+  const fillerTarget = Math.min(120, Math.ceil(24 / zoomScale));
   const fillerCount = Math.max(
     0,
-    24 -
+    fillerTarget -
       entries.length -
       (editing?.mode === "create" ? 1 : 0) -
       (showEmptyNotice ? 1 : 0),
@@ -1418,53 +1331,6 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
         }}
       />
 
-      {isMobile ? (
-        <>
-          <MobileCashBookList
-            entries={entries}
-            ledgerCount={ledgerCount}
-            totals={totals}
-            currentBalance={currentBalance}
-            lowBalance={lowBalance}
-            canInput={canInput}
-            canEdit={canEdit}
-            hasActiveFilter={hasActiveFilter}
-            onStartCreate={startCreate}
-            onResetFilters={onResetFilters}
-            onOpenReceipt={onOpenReceipt}
-            onOpenDetail={onOpenDetail}
-            onEdit={startEdit}
-            onVoid={onVoid}
-          />
-          {editing && (
-            <MobileCashBookEditor
-              mode={editing.mode}
-              draft={editing.draft}
-              original={editing.original}
-              errors={fieldErrors}
-              formError={formError}
-              saving={saving}
-              resolvedTopUpCategory={resolvedTopUpCategory}
-              expenseCategories={expenseCategories}
-              divisionOptions={divisionOptions}
-              unitOptions={unitOptions}
-              onClose={cancelEdit}
-              onSave={() => void handleSave()}
-              onDateChange={handleMobileDateChange}
-              onDirectionChange={handleMobileDirectionChange}
-              onCategoryChange={handleMobileCategoryChange}
-              onDivisionChange={handleMobileDivisionChange}
-              onUnitChange={handleUnitChange}
-              onKeteranganChange={handleMobileKeteranganChange}
-              onAmountChange={handleMobileAmountChange}
-              onPickReceipt={() => fileInputRef.current?.click()}
-              onRemoveReceipt={handleMobileRemoveReceipt}
-              formRef={mobileFormRef}
-            />
-          )}
-        </>
-      ) : (
-        <>
       {/* Formula bar */}
       <div className="flex items-stretch border-b border-slate-300 bg-slate-50/80 text-[11px] dark:border-slate-700 dark:bg-slate-900/50">
         <div
@@ -1504,7 +1370,12 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
 
       <div
         ref={scrollRef}
-        className="h-[calc(100dvh-11rem)] max-h-[920px] min-h-[640px] overflow-auto overscroll-contain bg-card"
+        className="overflow-auto overscroll-contain bg-card"
+        style={{
+          height: `calc((100dvh - 11rem) / ${zoomScale})`,
+          maxHeight: `calc(920px / ${zoomScale})`,
+          minHeight: `calc(640px / ${zoomScale})`,
+        }}
       >
         <table className="w-full min-w-[1240px] table-fixed border-separate border-spacing-0 text-left">
           <colgroup>
@@ -1939,8 +1810,6 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
           </tfoot>
         </table>
       </div>
-        </>
-      )}
     </div>
   );
 });

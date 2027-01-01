@@ -49,6 +49,11 @@ import CashBookGrid, {
   type CashBookGridHandle,
 } from "@/components/petty-cash/CashBookGrid";
 import CashBookFilters from "@/components/petty-cash/CashBookFilters";
+import {
+  SheetZoomControls,
+  SheetZoomViewport,
+  useSheetZoom,
+} from "@/components/petty-cash/SheetZoom";
 import TransactionDetailModal from "@/components/petty-cash/TransactionDetailModal";
 import VoidModal from "@/components/petty-cash/VoidModal";
 import {
@@ -100,53 +105,40 @@ const FILTER_GROUP_ORDER = [
 
 function LoadingGrid() {
   return (
-    <div className="min-h-[360px] bg-card lg:min-h-[640px]" aria-hidden="true">
-      <div className="space-y-3 bg-slate-50/60 p-3 lg:hidden dark:bg-slate-900/20">
-        <div className="h-11 animate-pulse rounded-xl bg-muted/70" />
-        <div className="h-28 animate-pulse rounded-xl bg-muted/60" />
-        {Array.from({ length: 3 }).map((_, index) => (
+    <div className="min-h-[640px] bg-card" aria-hidden="true">
+      <div className="flex h-[33px] items-stretch border-b border-slate-300 bg-slate-50/80 dark:border-slate-700 dark:bg-slate-900/40">
+        <div className="w-[88px] border-r border-slate-300 dark:border-slate-700" />
+        <div className="w-8 border-r border-slate-300 dark:border-slate-700" />
+        <div className="h-2.5 w-72 self-center rounded bg-muted px-3" />
+      </div>
+      <div className="flex h-[52px] border-b border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
+        <div className="w-[42px] border-r border-slate-300 dark:border-slate-700" />
+        {Array.from({ length: 10 }).map((_, index) => (
           <div
             key={index}
-            className="h-32 animate-pulse rounded-xl bg-muted/50"
-            style={{ opacity: Math.max(0.45, 1 - index * 0.16) }}
-          />
-        ))}
-      </div>
-      <div className="hidden lg:block">
-        <div className="flex h-[33px] items-stretch border-b border-slate-300 bg-slate-50/80 dark:border-slate-700 dark:bg-slate-900/40">
-          <div className="w-[88px] border-r border-slate-300 dark:border-slate-700" />
-          <div className="w-8 border-r border-slate-300 dark:border-slate-700" />
-          <div className="h-2.5 w-72 self-center rounded bg-muted px-3" />
-        </div>
-        <div className="flex h-[52px] border-b border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
-          <div className="w-[42px] border-r border-slate-300 dark:border-slate-700" />
-          {Array.from({ length: 10 }).map((_, index) => (
-            <div
-              key={index}
-              className="flex-1 border-r border-slate-300 p-2 last:border-r-0 dark:border-slate-700"
-            >
-              <div className="h-2.5 w-2/3 animate-pulse rounded bg-muted" />
-            </div>
-          ))}
-        </div>
-        {Array.from({ length: 16 }).map((_, rowIndex) => (
-          <div
-            key={rowIndex}
-            className="flex h-9 border-b border-slate-300 dark:border-slate-700"
-            style={{ opacity: Math.max(0.25, 1 - rowIndex * 0.045) }}
+            className="flex-1 border-r border-slate-300 p-2 last:border-r-0 dark:border-slate-700"
           >
-            <div className="w-[42px] border-r border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-900" />
-            {Array.from({ length: 10 }).map((_, colIndex) => (
-              <div
-                key={colIndex}
-                className="flex-1 border-r border-slate-300 p-2 last:border-r-0 dark:border-slate-700"
-              >
-                <div className="h-2.5 w-full max-w-[100px] animate-pulse rounded bg-muted/70" />
-              </div>
-            ))}
+            <div className="h-2.5 w-2/3 animate-pulse rounded bg-muted" />
           </div>
         ))}
       </div>
+      {Array.from({ length: 16 }).map((_, rowIndex) => (
+        <div
+          key={rowIndex}
+          className="flex h-9 border-b border-slate-300 dark:border-slate-700"
+          style={{ opacity: Math.max(0.25, 1 - rowIndex * 0.045) }}
+        >
+          <div className="w-[42px] border-r border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-900" />
+          {Array.from({ length: 10 }).map((_, colIndex) => (
+            <div
+              key={colIndex}
+              className="flex-1 border-r border-slate-300 p-2 last:border-r-0 dark:border-slate-700"
+            >
+              <div className="h-2.5 w-full max-w-[100px] animate-pulse rounded bg-muted/70" />
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -172,6 +164,7 @@ export default function PettyCashPage() {
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [gridEditing, setGridEditing] = useState(false);
   const gridRef = useRef<CashBookGridHandle>(null);
+  const zoom = useSheetZoom(activeSheet);
 
   const [detailEntry, setDetailEntry] = useState<LedgerEntry | null>(null);
   const [voidEntry, setVoidEntry] = useState<LedgerEntry | null>(null);
@@ -355,15 +348,13 @@ export default function PettyCashPage() {
     [divisions],
   );
 
-  const activeFilterCount = [
-    filters.startDate !== "",
-    filters.endDate !== "",
-    filters.group !== PETTY_CASH_ALL_GROUP,
-    filters.divisionId !== PETTY_CASH_ALL_DIVISION,
-    filters.search.trim() !== "",
-    filters.showVoided !== true,
-  ].filter(Boolean).length;
-  const hasActiveFilter = activeFilterCount > 0;
+  const hasActiveFilter =
+    filters.startDate !== "" ||
+    filters.endDate !== "" ||
+    filters.group !== PETTY_CASH_ALL_GROUP ||
+    filters.divisionId !== PETTY_CASH_ALL_DIVISION ||
+    filters.search.trim() !== "" ||
+    filters.showVoided !== true;
 
   const hasActiveTransactions = ledger.some((entry) => entry.status !== "Dibatalkan");
   const lowBalance =
@@ -517,49 +508,32 @@ export default function PettyCashPage() {
         )}
 
         <section className="overflow-hidden rounded-lg border border-slate-300 bg-card shadow-sm dark:border-slate-700">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-300 bg-card px-3 py-2 dark:border-slate-700">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:flex-none">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-card px-3 py-2 dark:border-slate-700">
+            <div className="flex min-w-0 items-center gap-2.5">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                 <FileSpreadsheet className="h-4 w-4" />
               </span>
               <div className="min-w-0">
                 <p className="truncate text-xs font-bold text-foreground">
-                  <span className="lg:hidden">{SHEET_TITLES[activeSheet]}</span>
-                  <span className="hidden lg:inline">
-                    Petty Cash — {SHEET_TITLES[activeSheet]}
-                  </span>
+                  Petty Cash — {SHEET_TITLES[activeSheet]}
                 </p>
-                <p className="truncate text-[10px] text-muted-foreground">
-                  <span className="lg:hidden">
-                    Petty Cash
-                    <span className="hidden min-[360px]:inline">
-                      {" · "}
-                      {activeSheet === "buku-kas"
-                        ? `${ledger.length} baris`
-                        : activeSheet === "kategori"
-                          ? "Master kategori"
-                          : activeSheet === "divisi"
-                            ? "Master divisi"
-                            : "Master unit"}
-                    </span>
-                  </span>
-                  <span className="hidden lg:inline">
-                    {activeSheet === "buku-kas"
-                      ? `Lembar kerja keuangan · ${ledger.length} baris`
-                      : activeSheet === "kategori"
-                        ? "Master kategori pengeluaran & top-up"
-                        : activeSheet === "divisi"
-                          ? "Master divisi pengeluaran"
-                          : "Master unit Petty Cash"}
-                  </span>
+                <p className="text-[10px] text-muted-foreground">
+                  {activeSheet === "buku-kas"
+                    ? `Lembar kerja keuangan · ${ledger.length} baris`
+                    : activeSheet === "kategori"
+                      ? "Master kategori pengeluaran & top-up"
+                      : activeSheet === "divisi"
+                        ? "Master divisi pengeluaran"
+                        : "Master unit Petty Cash"}
                 </p>
               </div>
             </div>
 
-            {activeSheet === "buku-kas" && (
-              <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeSheet === "buku-kas" && (
+                <>
                 <div
-                  className="hidden items-center gap-2 rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1 lg:flex dark:border-slate-700 dark:bg-slate-900/50"
+                  className="flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 lg:rounded-md lg:py-1 dark:border-slate-700 dark:bg-slate-900/50"
                   title={`Saldo awal ${formatCurrency(initialBalance)}`}
                 >
                   <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
@@ -590,7 +564,7 @@ export default function PettyCashPage() {
                   disabled={refreshing || controlsLocked}
                   title="Muat ulang data"
                   aria-label="Muat ulang data Petty Cash"
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-300 bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 lg:h-8 lg:w-8 dark:border-slate-700"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-300 bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 lg:h-8 lg:w-8 lg:rounded-md dark:border-slate-700"
                 >
                   <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
                 </button>
@@ -603,7 +577,7 @@ export default function PettyCashPage() {
                     aria-haspopup="menu"
                     aria-expanded={exportOpen}
                     aria-controls={exportOpen ? "petty-cash-export-menu" : undefined}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-md border border-slate-300 bg-card px-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 lg:h-8 lg:text-[11px] dark:border-slate-700"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 lg:h-8 lg:rounded-md lg:px-2.5 lg:text-[11px] dark:border-slate-700"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Ekspor
@@ -646,37 +620,18 @@ export default function PettyCashPage() {
                     </div>
                   )}
                 </div>
-              </div>
-            )}
-          </div>
+                </>
+              )}
 
-          <div
-            role="tablist"
-            aria-label="Lembar Petty Cash"
-            className="grid w-full grid-cols-4 overflow-x-auto border-b border-slate-300 bg-slate-100 lg:hidden dark:border-slate-700 dark:bg-slate-800/90"
-          >
-            {SHEET_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeSheet === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleSheetChange(tab.key)}
-                  className={cn(
-                    "relative inline-flex min-h-11 min-w-0 items-center justify-center gap-1 border-r border-slate-300 px-1 py-2 text-[10.5px] font-semibold transition-colors last:border-r-0 min-[380px]:gap-1.5 min-[380px]:text-[11px] dark:border-slate-700",
-                    active
-                      ? "bg-card text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
-                      : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
-                  )}
-                >
-                  <Icon className="hidden h-3.5 w-3.5 shrink-0 min-[380px]:block" />
-                  <span className="truncate">{tab.label}</span>
-                </button>
-              );
-            })}
+              <SheetZoomControls
+                zoomPercent={zoom.zoomPercent}
+                fitMode={zoom.fitMode}
+                onZoomIn={zoom.zoomIn}
+                onZoomOut={zoom.zoomOut}
+                onReset={zoom.resetZoom}
+                onFit={zoom.fitToWidth}
+              />
+            </div>
           </div>
 
           {activeSheet === "buku-kas" && (
@@ -686,7 +641,6 @@ export default function PettyCashPage() {
               divisionOptions={divisionOptions}
               sortDir={sortDir}
               hasActiveFilter={hasActiveFilter}
-              activeFilterCount={activeFilterCount}
               controlsLocked={controlsLocked}
               onApply={applyFilters}
               onReset={resetFilters}
@@ -694,59 +648,65 @@ export default function PettyCashPage() {
             />
           )}
 
-          {loading ? (
-            <LoadingGrid />
-          ) : activeSheet === "kategori" ? (
-            <CategorySheet
-              categories={categories}
-              canEdit={canEdit}
-              onRefresh={fetchCategories}
-              notify={notify}
-            />
-          ) : activeSheet === "divisi" ? (
-            <DivisionSheet
-              divisions={divisions}
-              canEdit={canEdit}
-              onRefresh={fetchDivisions}
-              notify={notify}
-            />
-          ) : activeSheet === "unit" ? (
-            <UnitSheet
-              units={units}
-              canEdit={canEdit}
-              onRefresh={fetchUnits}
-              notify={notify}
-            />
-          ) : (
-            <CashBookGrid
-              ref={gridRef}
-              entries={displayedEntries}
-              ledgerCount={ledger.length}
-              categories={categories}
-              divisions={divisions}
-              units={units}
-              filters={filters}
-              totals={totals}
-              currentBalance={currentBalance}
-              lowBalance={lowBalance}
-              canInput={canInput}
-              canEdit={canEdit}
-              hasActiveFilter={hasActiveFilter}
-              onSaved={fetchTransactions}
-              onResetFilters={resetFilters}
-              onOpenReceipt={(entry) => void openReceipt(entry)}
-              onOpenDetail={setDetailEntry}
-              onVoid={setVoidEntry}
-              notify={notify}
-              onEditingChange={setGridEditing}
-            />
-          )}
+          <SheetZoomViewport
+            viewportRef={zoom.viewportRef}
+            zoomPercent={zoom.zoomPercent}
+            enabled={!loading}
+          >
+            {loading ? (
+              <LoadingGrid />
+            ) : activeSheet === "kategori" ? (
+              <CategorySheet
+                categories={categories}
+                canEdit={canEdit}
+                onRefresh={fetchCategories}
+                notify={notify}
+              />
+            ) : activeSheet === "divisi" ? (
+              <DivisionSheet
+                divisions={divisions}
+                canEdit={canEdit}
+                onRefresh={fetchDivisions}
+                notify={notify}
+              />
+            ) : activeSheet === "unit" ? (
+              <UnitSheet
+                units={units}
+                canEdit={canEdit}
+                onRefresh={fetchUnits}
+                notify={notify}
+              />
+            ) : (
+              <CashBookGrid
+                ref={gridRef}
+                entries={displayedEntries}
+                ledgerCount={ledger.length}
+                categories={categories}
+                divisions={divisions}
+                units={units}
+                filters={filters}
+                totals={totals}
+                currentBalance={currentBalance}
+                canInput={canInput}
+                canEdit={canEdit}
+                hasActiveFilter={hasActiveFilter}
+                zoomPercent={zoom.zoomPercent}
+                onSaved={fetchTransactions}
+                onResetFilters={resetFilters}
+                onOpenReceipt={(entry) => void openReceipt(entry)}
+                onOpenDetail={setDetailEntry}
+                onVoid={setVoidEntry}
+                notify={notify}
+                onEditingChange={setGridEditing}
+              />
+            )}
+          </SheetZoomViewport>
 
           <div className="flex flex-col border-t border-slate-300 bg-slate-100 sm:flex-row sm:items-stretch dark:border-slate-700 dark:bg-slate-800/90">
             <div
               role="tablist"
               aria-label="Lembar Petty Cash"
-              className="hidden items-stretch overflow-x-auto lg:flex"
+              className="flex items-stretch overflow-x-auto"
             >
               {SHEET_TABS.map((tab) => {
                 const Icon = tab.icon;
