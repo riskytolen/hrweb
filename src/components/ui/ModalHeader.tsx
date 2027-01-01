@@ -72,7 +72,7 @@ export default function ModalHeader({
               onClick={onClose}
               disabled={closeDisabled}
               aria-label={closeLabel}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:pointer-events-none disabled:opacity-40"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:pointer-events-none disabled:opacity-40 sm:h-8 sm:w-8"
             >
               <X className="h-4 w-4" />
             </button>

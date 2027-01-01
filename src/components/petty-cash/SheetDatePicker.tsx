@@ -15,7 +15,7 @@ interface SheetDatePickerProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
-  variant?: "filter" | "cell";
+  variant?: "filter" | "cell" | "form";
   minDate?: string;
   maxDate?: string;
   disabled?: boolean;
@@ -105,8 +105,11 @@ export default function SheetDatePicker({
   };
 
   const filterTriggerClass = cn(
-    "flex h-8 w-full items-center gap-1.5 rounded-md border bg-card px-2 text-left text-[11px] font-medium shadow-none outline-none transition-all",
-    clearable && hasValue ? "pr-7" : "",
+    "flex w-full items-center gap-2 rounded-lg border bg-card px-3 text-left font-medium shadow-none outline-none transition-all",
+    variant === "form"
+      ? "h-11 rounded-xl text-base sm:text-sm"
+      : "h-10 gap-1 px-1.5 text-xs sm:h-8 sm:gap-1.5 sm:rounded-md sm:px-2 sm:text-[11px]",
+    clearable && hasValue ? "pr-9 sm:pr-7" : "",
     disabled
       ? "cursor-not-allowed border-border/70 bg-muted/40 text-muted-foreground opacity-55"
       : hasError
@@ -165,12 +168,13 @@ export default function SheetDatePicker({
           }
         }}
         className={variant === "cell" ? cellTriggerClass : filterTriggerClass}
+        data-variant={variant}
       >
-        {variant === "filter" ? (
+        {variant !== "cell" ? (
           <>
             <CalendarDays
               className={cn(
-                "h-3.5 w-3.5 shrink-0",
+                "h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5",
                 hasError
                   ? "text-danger"
                   : open
@@ -184,12 +188,14 @@ export default function SheetDatePicker({
                 hasValue ? "font-medium text-foreground" : "text-muted-foreground/65",
               )}
             >
-              {hasValue ? formatDateId(value, true) : placeholder}
+              {hasValue
+                ? formatDateId(value, variant === "filter")
+                : placeholder}
             </span>
             {!showClear && (
               <ChevronDown
                 className={cn(
-                  "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200",
+                  "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 sm:h-3.5 sm:w-3.5",
                   open && "rotate-180 text-primary",
                 )}
               />
@@ -226,10 +232,19 @@ export default function SheetDatePicker({
           aria-label="Hapus tanggal"
           className={cn(
             "absolute top-1/2 flex -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-            variant === "cell" ? "right-1 h-6 w-6" : "right-1 h-5 w-5",
+            variant === "cell"
+              ? "right-1 h-6 w-6"
+              : variant === "form"
+                ? "right-1.5 h-9 w-9"
+                : "right-1 h-8 w-8 sm:h-5 sm:w-5",
           )}
         >
-          <X className={variant === "cell" ? "h-3.5 w-3.5" : "h-3 w-3"} />
+          <X
+            className={cn(
+              "h-3.5 w-3.5",
+              variant !== "cell" && "sm:h-3 sm:w-3",
+            )}
+          />
         </button>
       )}
 

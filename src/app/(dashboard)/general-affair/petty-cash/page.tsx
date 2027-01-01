@@ -3,19 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  ArrowDownUp,
   Building2,
-  Check,
   CheckCircle2,
   ChevronDown,
   Download,
   FileSpreadsheet,
   FileText,
-  Filter,
-  FilterX,
   Loader2,
   RefreshCw,
-  Search,
   Table2,
   Tags,
   Truck,
@@ -53,8 +48,7 @@ import { exportLedger, type ExportFormat } from "@/lib/petty-cash-export";
 import CashBookGrid, {
   type CashBookGridHandle,
 } from "@/components/petty-cash/CashBookGrid";
-import SheetDatePicker from "@/components/petty-cash/SheetDatePicker";
-import SheetSelect from "@/components/petty-cash/SheetSelect";
+import CashBookFilters from "@/components/petty-cash/CashBookFilters";
 import TransactionDetailModal from "@/components/petty-cash/TransactionDetailModal";
 import VoidModal from "@/components/petty-cash/VoidModal";
 import {
@@ -104,46 +98,55 @@ const FILTER_GROUP_ORDER = [
   "PEMASUKAN",
 ];
 
-function groupDisplayName(group: string): string {
-  return group === "PEMASUKAN" ? "TOP-UP" : group;
-}
-
 function LoadingGrid() {
   return (
-    <div className="min-h-[640px] bg-card" aria-hidden="true">
-      <div className="flex h-[33px] items-stretch border-b border-slate-300 bg-slate-50/80 dark:border-slate-700 dark:bg-slate-900/40">
-        <div className="w-[88px] border-r border-slate-300 dark:border-slate-700" />
-        <div className="w-8 border-r border-slate-300 dark:border-slate-700" />
-        <div className="h-2.5 w-72 self-center rounded bg-muted px-3" />
-      </div>
-      <div className="flex h-[52px] border-b border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
-        <div className="w-[42px] border-r border-slate-300 dark:border-slate-700" />
-        {Array.from({ length: 10 }).map((_, index) => (
+    <div className="min-h-[360px] bg-card lg:min-h-[640px]" aria-hidden="true">
+      <div className="space-y-3 bg-slate-50/60 p-3 lg:hidden dark:bg-slate-900/20">
+        <div className="h-11 animate-pulse rounded-xl bg-muted/70" />
+        <div className="h-28 animate-pulse rounded-xl bg-muted/60" />
+        {Array.from({ length: 3 }).map((_, index) => (
           <div
             key={index}
-            className="flex-1 border-r border-slate-300 p-2 last:border-r-0 dark:border-slate-700"
-          >
-            <div className="h-2.5 w-2/3 animate-pulse rounded bg-muted" />
-          </div>
+            className="h-32 animate-pulse rounded-xl bg-muted/50"
+            style={{ opacity: Math.max(0.45, 1 - index * 0.16) }}
+          />
         ))}
       </div>
-      {Array.from({ length: 16 }).map((_, rowIndex) => (
-        <div
-          key={rowIndex}
-          className="flex h-9 border-b border-slate-300 dark:border-slate-700"
-          style={{ opacity: Math.max(0.25, 1 - rowIndex * 0.045) }}
-        >
-          <div className="w-[42px] border-r border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-900" />
-          {Array.from({ length: 10 }).map((_, colIndex) => (
+      <div className="hidden lg:block">
+        <div className="flex h-[33px] items-stretch border-b border-slate-300 bg-slate-50/80 dark:border-slate-700 dark:bg-slate-900/40">
+          <div className="w-[88px] border-r border-slate-300 dark:border-slate-700" />
+          <div className="w-8 border-r border-slate-300 dark:border-slate-700" />
+          <div className="h-2.5 w-72 self-center rounded bg-muted px-3" />
+        </div>
+        <div className="flex h-[52px] border-b border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
+          <div className="w-[42px] border-r border-slate-300 dark:border-slate-700" />
+          {Array.from({ length: 10 }).map((_, index) => (
             <div
-              key={colIndex}
+              key={index}
               className="flex-1 border-r border-slate-300 p-2 last:border-r-0 dark:border-slate-700"
             >
-              <div className="h-2.5 w-full max-w-[100px] animate-pulse rounded bg-muted/70" />
+              <div className="h-2.5 w-2/3 animate-pulse rounded bg-muted" />
             </div>
           ))}
         </div>
-      ))}
+        {Array.from({ length: 16 }).map((_, rowIndex) => (
+          <div
+            key={rowIndex}
+            className="flex h-9 border-b border-slate-300 dark:border-slate-700"
+            style={{ opacity: Math.max(0.25, 1 - rowIndex * 0.045) }}
+          >
+            <div className="w-[42px] border-r border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-900" />
+            {Array.from({ length: 10 }).map((_, colIndex) => (
+              <div
+                key={colIndex}
+                className="flex-1 border-r border-slate-300 p-2 last:border-r-0 dark:border-slate-700"
+              >
+                <div className="h-2.5 w-full max-w-[100px] animate-pulse rounded bg-muted/70" />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -352,13 +355,15 @@ export default function PettyCashPage() {
     [divisions],
   );
 
-  const hasActiveFilter =
-    filters.startDate !== "" ||
-    filters.endDate !== "" ||
-    filters.group !== PETTY_CASH_ALL_GROUP ||
-    filters.divisionId !== PETTY_CASH_ALL_DIVISION ||
-    filters.search.trim() !== "" ||
-    filters.showVoided !== true;
+  const activeFilterCount = [
+    filters.startDate !== "",
+    filters.endDate !== "",
+    filters.group !== PETTY_CASH_ALL_GROUP,
+    filters.divisionId !== PETTY_CASH_ALL_DIVISION,
+    filters.search.trim() !== "",
+    filters.showVoided !== true,
+  ].filter(Boolean).length;
+  const hasActiveFilter = activeFilterCount > 0;
 
   const hasActiveTransactions = ledger.some((entry) => entry.status !== "Dibatalkan");
   const lowBalance =
@@ -512,31 +517,49 @@ export default function PettyCashPage() {
         )}
 
         <section className="overflow-hidden rounded-lg border border-slate-300 bg-card shadow-sm dark:border-slate-700">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-card px-3 py-2 dark:border-slate-700">
-            <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-300 bg-card px-3 py-2 dark:border-slate-700">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:flex-none">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                 <FileSpreadsheet className="h-4 w-4" />
               </span>
               <div className="min-w-0">
                 <p className="truncate text-xs font-bold text-foreground">
-                  Petty Cash — {SHEET_TITLES[activeSheet]}
+                  <span className="lg:hidden">{SHEET_TITLES[activeSheet]}</span>
+                  <span className="hidden lg:inline">
+                    Petty Cash — {SHEET_TITLES[activeSheet]}
+                  </span>
                 </p>
-                <p className="text-[10px] text-muted-foreground">
-                  {activeSheet === "buku-kas"
-                    ? `Lembar kerja keuangan · ${ledger.length} baris`
-                    : activeSheet === "kategori"
-                      ? "Master kategori pengeluaran & top-up"
-                      : activeSheet === "divisi"
-                        ? "Master divisi pengeluaran"
-                        : "Master unit Petty Cash"}
+                <p className="truncate text-[10px] text-muted-foreground">
+                  <span className="lg:hidden">
+                    Petty Cash
+                    <span className="hidden min-[360px]:inline">
+                      {" · "}
+                      {activeSheet === "buku-kas"
+                        ? `${ledger.length} baris`
+                        : activeSheet === "kategori"
+                          ? "Master kategori"
+                          : activeSheet === "divisi"
+                            ? "Master divisi"
+                            : "Master unit"}
+                    </span>
+                  </span>
+                  <span className="hidden lg:inline">
+                    {activeSheet === "buku-kas"
+                      ? `Lembar kerja keuangan · ${ledger.length} baris`
+                      : activeSheet === "kategori"
+                        ? "Master kategori pengeluaran & top-up"
+                        : activeSheet === "divisi"
+                          ? "Master divisi pengeluaran"
+                          : "Master unit Petty Cash"}
+                  </span>
                 </p>
               </div>
             </div>
 
             {activeSheet === "buku-kas" && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <div
-                  className="flex items-center gap-2 rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1 dark:border-slate-700 dark:bg-slate-900/50"
+                  className="hidden items-center gap-2 rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1 lg:flex dark:border-slate-700 dark:bg-slate-900/50"
                   title={`Saldo awal ${formatCurrency(initialBalance)}`}
                 >
                   <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
@@ -567,7 +590,7 @@ export default function PettyCashPage() {
                   disabled={refreshing || controlsLocked}
                   title="Muat ulang data"
                   aria-label="Muat ulang data Petty Cash"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 dark:border-slate-700"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-300 bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 lg:h-8 lg:w-8 dark:border-slate-700"
                 >
                   <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
                 </button>
@@ -580,7 +603,7 @@ export default function PettyCashPage() {
                     aria-haspopup="menu"
                     aria-expanded={exportOpen}
                     aria-controls={exportOpen ? "petty-cash-export-menu" : undefined}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-card px-2.5 text-[11px] font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 dark:border-slate-700"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-md border border-slate-300 bg-card px-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 lg:h-8 lg:text-[11px] dark:border-slate-700"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Ekspor
@@ -627,113 +650,48 @@ export default function PettyCashPage() {
             )}
           </div>
 
-          {activeSheet === "buku-kas" && (
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-300 bg-slate-50/70 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/30">
-              <span className="mr-0.5 inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
-                <Filter className="h-3 w-3" />
-                Filter
-              </span>
-              <SheetDatePicker
-                value={filters.startDate}
-                onChange={(value) => applyFilters({ ...filters, startDate: value })}
-                placeholder="Dari tanggal"
-                clearable
-                disabled={controlsLocked}
-                className="w-[134px]"
-                ariaLabel="Filter dari tanggal"
-              />
-              <SheetDatePicker
-                value={filters.endDate}
-                onChange={(value) => applyFilters({ ...filters, endDate: value })}
-                placeholder="Sampai tanggal"
-                clearable
-                disabled={controlsLocked}
-                className="w-[134px]"
-                ariaLabel="Filter sampai tanggal"
-              />
-              <SheetSelect
-                ariaLabel="Filter kategori"
-                value={filters.group}
-                disabled={controlsLocked}
-                onChange={(value) => applyFilters({ ...filters, group: value })}
-                options={[
-                  { value: PETTY_CASH_ALL_GROUP, label: "Semua Kategori" },
-                  ...groupOptions.map((group) => ({
-                    value: group,
-                    label: groupDisplayName(group),
-                  })),
-                ]}
-                className="w-[142px]"
-              />
-              <SheetSelect
-                ariaLabel="Filter divisi"
-                value={filters.divisionId}
-                disabled={controlsLocked}
-                onChange={(value) => applyFilters({ ...filters, divisionId: value })}
-                options={[
-                  { value: PETTY_CASH_ALL_DIVISION, label: "Semua Divisi" },
-                  ...divisionOptions.map((division) => ({
-                    value: String(division.id),
-                    label: division.nama,
-                  })),
-                  { value: "__NONE__", label: "Tanpa Divisi" },
-                ]}
-                className="w-[142px]"
-              />
-              <div className="relative min-w-[180px] flex-1 sm:flex-none">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  type="text"
-                  value={filters.search}
-                  disabled={controlsLocked}
-                  onChange={(event) =>
-                    applyFilters({ ...filters, search: event.target.value })
-                  }
-                  placeholder="Cari keterangan, kategori, divisi…"
-                  aria-label="Cari transaksi"
-                  className="h-8 w-full rounded-md border border-border/80 bg-card pl-8 pr-2.5 text-[11px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-55 sm:w-[220px]"
-                />
-              </div>
-              <label className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 text-[10.5px] font-medium text-foreground transition-colors hover:border-primary/40 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
-                <input
-                  type="checkbox"
-                  checked={filters.showVoided}
-                  disabled={controlsLocked}
-                  onChange={(event) =>
-                    applyFilters({ ...filters, showVoided: event.target.checked })
-                  }
-                  className="peer sr-only"
-                />
-                <span
-                  aria-hidden="true"
-                  className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border border-slate-400 bg-card text-transparent transition-colors peer-checked:border-primary peer-checked:bg-primary peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-primary/30 dark:border-slate-500"
-                >
-                  <Check className="h-3 w-3" strokeWidth={3} />
-                </span>
-                Tampilkan batal
-              </label>
-              <button
-                type="button"
-                onClick={handleSortToggle}
-                disabled={controlsLocked}
-                title="Ubah urutan tanggal"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 text-[10.5px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
-              >
-                <ArrowDownUp className="h-3.5 w-3.5" />
-                {sortDir === "desc" ? "Terbaru dulu" : "Terlama dulu"}
-              </button>
-              {hasActiveFilter && (
+          <div
+            role="tablist"
+            aria-label="Lembar Petty Cash"
+            className="grid w-full grid-cols-4 overflow-x-auto border-b border-slate-300 bg-slate-100 lg:hidden dark:border-slate-700 dark:bg-slate-800/90"
+          >
+            {SHEET_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeSheet === tab.key;
+              return (
                 <button
+                  key={tab.key}
                   type="button"
-                  onClick={resetFilters}
-                  disabled={controlsLocked}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[10.5px] font-semibold text-primary transition-colors hover:bg-primary/[0.07] disabled:cursor-not-allowed disabled:opacity-55"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleSheetChange(tab.key)}
+                  className={cn(
+                    "relative inline-flex min-h-11 min-w-0 items-center justify-center gap-1 border-r border-slate-300 px-1 py-2 text-[10.5px] font-semibold transition-colors last:border-r-0 min-[380px]:gap-1.5 min-[380px]:text-[11px] dark:border-slate-700",
+                    active
+                      ? "bg-card text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                      : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
+                  )}
                 >
-                  <FilterX className="h-3.5 w-3.5" />
-                  Reset filter
+                  <Icon className="hidden h-3.5 w-3.5 shrink-0 min-[380px]:block" />
+                  <span className="truncate">{tab.label}</span>
                 </button>
-              )}
-            </div>
+              );
+            })}
+          </div>
+
+          {activeSheet === "buku-kas" && (
+            <CashBookFilters
+              filters={filters}
+              groupOptions={groupOptions}
+              divisionOptions={divisionOptions}
+              sortDir={sortDir}
+              hasActiveFilter={hasActiveFilter}
+              activeFilterCount={activeFilterCount}
+              controlsLocked={controlsLocked}
+              onApply={applyFilters}
+              onReset={resetFilters}
+              onSortToggle={handleSortToggle}
+            />
           )}
 
           {loading ? (
@@ -770,6 +728,7 @@ export default function PettyCashPage() {
               filters={filters}
               totals={totals}
               currentBalance={currentBalance}
+              lowBalance={lowBalance}
               canInput={canInput}
               canEdit={canEdit}
               hasActiveFilter={hasActiveFilter}
@@ -787,7 +746,7 @@ export default function PettyCashPage() {
             <div
               role="tablist"
               aria-label="Lembar Petty Cash"
-              className="flex items-stretch overflow-x-auto"
+              className="hidden items-stretch overflow-x-auto lg:flex"
             >
               {SHEET_TABS.map((tab) => {
                 const Icon = tab.icon;

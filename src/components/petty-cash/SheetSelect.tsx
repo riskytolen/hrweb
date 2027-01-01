@@ -26,7 +26,7 @@ interface SheetSelectProps {
   onChange: (value: string) => void;
   options: SheetSelectOption[];
   placeholder?: string;
-  variant?: "filter" | "cell";
+  variant?: "filter" | "cell" | "form";
   searchable?: boolean;
   disabled?: boolean;
   hasError?: boolean;
@@ -80,7 +80,9 @@ export default function SheetSelect({
     onClose: handleClose,
     triggerRef,
     panelRef,
-    minWidth: minPanelWidth ?? (variant === "cell" ? 248 : 204),
+    minWidth:
+      minPanelWidth ??
+      (variant === "cell" ? 248 : variant === "form" ? 280 : 204),
     maxWidth: maxPanelWidth,
     estimatedHeight: 320,
   });
@@ -236,7 +238,10 @@ export default function SheetSelect({
           !selected && "text-muted-foreground/60",
         )
       : cn(
-          "flex h-8 w-full items-center gap-1.5 rounded-md border bg-card px-2 text-left text-[11px] font-medium shadow-none outline-none transition-all",
+          "flex w-full items-center gap-2 rounded-lg border bg-card px-3 text-left font-medium shadow-none outline-none transition-all",
+          variant === "form"
+            ? "h-11 rounded-xl text-base sm:text-sm"
+            : "h-10 text-sm sm:h-8 sm:gap-1.5 sm:rounded-md sm:px-2 sm:text-[11px]",
           disabled
             ? "cursor-not-allowed border-border/70 bg-muted/40 text-muted-foreground opacity-55"
             : hasError
@@ -279,7 +284,7 @@ export default function SheetSelect({
             aria-label="Cari opsi"
             aria-controls={listboxId}
             aria-activedescendant={activeOptionId}
-            className="w-full bg-transparent text-[11.5px] text-foreground outline-none placeholder:text-muted-foreground/55"
+            className="w-full bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground/55 sm:text-[11.5px]"
           />
           {search && (
             <button
@@ -328,7 +333,7 @@ export default function SheetSelect({
                 onClick={() => selectOption(option.value)}
                 onMouseEnter={() => setHighlightIdx(index)}
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-75",
+                  "flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors duration-75 sm:min-h-0 sm:px-2 sm:py-1.5",
                   isSelected
                     ? "bg-primary/[0.08] text-primary"
                     : isHighlighted
@@ -345,14 +350,14 @@ export default function SheetSelect({
                 <span className="min-w-0 flex-1">
                   <span
                     className={cn(
-                      "block truncate text-[11.5px]",
+                      "block truncate text-sm sm:text-[11.5px]",
                       isSelected ? "font-semibold" : "font-medium",
                     )}
                   >
                     {option.label}
                   </span>
                   {option.description && (
-                    <span className="mt-0.5 block truncate font-mono text-[9px] font-medium uppercase tracking-[0.05em] text-muted-foreground">
+                    <span className="mt-0.5 block truncate font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-muted-foreground sm:text-[9px]">
                       {option.description}
                     </span>
                   )}
@@ -420,7 +425,7 @@ export default function SheetSelect({
         <ChevronDown
           className={cn(
             "shrink-0 text-muted-foreground transition-transform duration-200",
-            variant === "cell" ? "h-3 w-3" : "h-3.5 w-3.5",
+            variant === "cell" ? "h-3 w-3" : "h-4 w-4 sm:h-3.5 sm:w-3.5",
             open && "rotate-180 text-primary",
           )}
         />

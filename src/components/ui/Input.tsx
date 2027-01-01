@@ -4,7 +4,7 @@ import { forwardRef, type InputHTMLAttributes, type TextareaHTMLAttributes } fro
 import { cn } from "@/lib/utils";
 
 export const fieldClassName =
-  "w-full rounded-xl border border-border/80 bg-card px-3 py-2.5 text-sm text-foreground shadow-sm outline-none transition-all placeholder:text-muted-foreground/50 hover:border-primary/40 focus:border-primary focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:border-border/70 disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-60";
+  "w-full rounded-xl border border-border/80 bg-card px-3 py-2.5 text-base text-foreground shadow-sm outline-none transition-all placeholder:text-muted-foreground/50 hover:border-primary/40 focus:border-primary focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:border-border/70 disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-60 sm:text-sm";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
   function Input({ className, ...props }, ref) {

@@ -121,7 +121,7 @@ export default function TransactionDetailModal({
                 <button
                   type="button"
                   onClick={() => onOpenReceipt(entry)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+                  className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-primary sm:min-h-0 sm:px-2.5 sm:py-1.5"
                 >
                   <Paperclip className="h-3.5 w-3.5" />
                   Lihat Bukti
@@ -135,7 +135,11 @@ export default function TransactionDetailModal({
       </ModalBody>
 
       <ModalFooter align="end">
-        <Button variant="outline" onClick={onClose}>
+        <Button
+          variant="outline"
+          onClick={onClose}
+          className="h-11 w-full sm:h-auto sm:w-auto"
+        >
           Tutup
         </Button>
       </ModalFooter>

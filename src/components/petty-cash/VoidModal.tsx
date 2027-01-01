@@ -123,7 +123,7 @@ export default function VoidModal({
 
       <ModalBody className="space-y-4">
         <div className="rounded-xl border border-border/70 bg-muted/30 px-3.5 py-3 text-sm">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <span className="font-semibold text-foreground">
               {entry.kategori} · {entry.subkategori}
             </span>
@@ -151,7 +151,7 @@ export default function VoidModal({
             placeholder="Contoh: Salah input nominal, sudah diganti transaksi baru."
             maxLength={300}
             disabled={saving}
-            className="min-h-[82px]"
+            className="min-h-[82px] text-base sm:text-sm"
           />
           <p className="mt-1 text-right text-[10px] text-muted-foreground">
             {reason.length}/300
@@ -169,14 +169,19 @@ export default function VoidModal({
       </ModalBody>
 
       <ModalFooter align="end">
-        <Button variant="outline" onClick={onClose} disabled={saving}>
+        <Button
+          variant="outline"
+          onClick={onClose}
+          disabled={saving}
+          className="h-11 w-full sm:h-auto sm:w-auto"
+        >
           Kembali
         </Button>
         <Button
           variant="danger"
           onClick={handleVoid}
           disabled={saving || reason.trim().length < 3}
-          className="min-w-[180px]"
+          className="h-11 w-full sm:h-auto sm:w-auto sm:min-w-[180px]"
         >
           {saving ? (
             <>

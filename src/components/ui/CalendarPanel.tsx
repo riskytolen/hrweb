@@ -180,14 +180,14 @@ export default function CalendarPanel({
               onClick={goPrevMonth}
               disabled={!canPrevMonth}
               aria-label="Bulan sebelumnya"
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30 sm:h-8 sm:w-8"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => setViewMode("months")}
-              className="rounded-lg px-2.5 py-1 text-sm font-bold text-foreground transition-colors hover:bg-primary/5 hover:text-primary"
+              className="rounded-lg px-3 py-1.5 text-sm font-bold text-foreground transition-colors hover:bg-primary/5 hover:text-primary"
             >
               {CALENDAR_MONTHS[viewMonth]} {viewYear}
             </button>
@@ -196,7 +196,7 @@ export default function CalendarPanel({
               onClick={goNextMonth}
               disabled={!canNextMonth}
               aria-label="Bulan berikutnya"
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30 sm:h-8 sm:w-8"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -231,7 +231,7 @@ export default function CalendarPanel({
                   aria-label={`${day} ${CALENDAR_MONTHS[viewMonth]} ${viewYear}`}
                   aria-pressed={isSelected}
                   className={cn(
-                    "flex h-9 w-full items-center justify-center rounded-xl text-xs font-semibold transition-all",
+                    "flex h-10 w-full items-center justify-center rounded-xl text-sm font-semibold transition-all sm:h-9 sm:text-xs",
                     disabled
                       ? "cursor-not-allowed text-muted-foreground/30"
                       : isSelected
@@ -256,7 +256,7 @@ export default function CalendarPanel({
                 type="button"
                 disabled={!todayAllowed}
                 onClick={() => onSelectDate(todayKey)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/5 disabled:pointer-events-none disabled:opacity-40"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/5 disabled:pointer-events-none disabled:opacity-40 sm:min-h-0 sm:px-2 sm:py-1 sm:text-[11px]"
               >
                 <CalendarDays className="h-3.5 w-3.5" />
                 Hari ini
@@ -277,7 +277,7 @@ export default function CalendarPanel({
               }}
               disabled={!canPrevYear}
               aria-label="Tahun sebelumnya"
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30 sm:h-8 sm:w-8"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -298,7 +298,7 @@ export default function CalendarPanel({
               }}
               disabled={!canNextYear}
               aria-label="Tahun berikutnya"
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30 sm:h-8 sm:w-8"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -320,7 +320,7 @@ export default function CalendarPanel({
                     setViewMode("days");
                   }}
                   className={cn(
-                    "rounded-xl py-2.5 text-xs font-semibold transition-all",
+                    "min-h-10 rounded-xl py-2.5 text-sm font-semibold transition-all sm:min-h-0 sm:text-xs",
                     disabled
                       ? "cursor-not-allowed text-muted-foreground/30"
                       : isSelected
@@ -347,7 +347,7 @@ export default function CalendarPanel({
               onClick={() => setYearRangeStart((start) => start - 12)}
               disabled={!canPrevYearRange}
               aria-label="Rentang tahun sebelumnya"
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30 sm:h-8 sm:w-8"
             >
               <ChevronsLeft className="h-4 w-4" />
             </button>
@@ -359,7 +359,7 @@ export default function CalendarPanel({
               onClick={() => setYearRangeStart((start) => start + 12)}
               disabled={!canNextYearRange}
               aria-label="Rentang tahun berikutnya"
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30 sm:h-8 sm:w-8"
             >
               <ChevronsRight className="h-4 w-4" />
             </button>
@@ -379,7 +379,7 @@ export default function CalendarPanel({
                     setViewMode("months");
                   }}
                   className={cn(
-                    "rounded-xl py-2.5 text-xs font-semibold transition-all",
+                    "min-h-10 rounded-xl py-2.5 text-sm font-semibold transition-all sm:min-h-0 sm:text-xs",
                     disabled
                       ? "cursor-not-allowed text-muted-foreground/30"
                       : isSelected
