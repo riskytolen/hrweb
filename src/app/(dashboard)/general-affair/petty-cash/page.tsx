@@ -711,7 +711,7 @@ export default function PettyCashPage() {
                     value: String(division.id),
                     label: division.nama,
                   })),
-                  { value: "__NONE__", label: "Tanpa Divisi (Top-up)" },
+                  { value: "__NONE__", label: "Tanpa Divisi" },
                 ]}
                 className="w-[142px]"
               />

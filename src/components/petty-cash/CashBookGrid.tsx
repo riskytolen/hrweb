@@ -248,7 +248,7 @@ function cellTextForEntry(entry: LedgerEntry, column: ColumnKey): string {
     case "unit":
       return entry.unit ?? "—";
     case "keterangan":
-      return entry.keterangan;
+      return entry.keterangan || "—";
     case "masuk":
       return entry.cash_in > 0 ? formatAmount(entry.cash_in) : "—";
     case "keluar":
@@ -875,7 +875,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
           activeValue = draft.unit;
           break;
         case "keterangan":
-          activeValue = draft.keterangan;
+          activeValue = draft.keterangan || "—";
           break;
         case "masuk":
           activeValue =
@@ -1122,7 +1122,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
               value={draft.keterangan}
               disabled={saving}
               maxLength={500}
-              placeholder="Tulis keterangan transaksi…"
+              placeholder="Keterangan (opsional)…"
               aria-label="Keterangan"
               aria-invalid={Boolean(fieldErrors.keterangan)}
               onFocus={() => setCellActive(rowKey, "keterangan")}
@@ -1469,6 +1469,9 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
               const rowKey = String(entry.id);
               const isRowActive = activeCell?.rowKey === rowKey;
               const rowDisabledWhileEditing = editing !== null && !isRowActive;
+              const entryLabel =
+                entry.keterangan.trim() ||
+                `${entry.subkategori} ${formatLedgerDate(entry.tanggal)}`;
 
               const selectableCell = (column: ColumnKey) => ({
                 onClick: () => selectCell(entry, column),
@@ -1561,7 +1564,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
 
                   <td
                     {...selectableCell("keterangan")}
-                    title={entry.keterangan}
+                    title={entry.keterangan || undefined}
                     className={cn(
                       selectableCell("keterangan").className,
                       "truncate px-2.5 text-[11px]",
@@ -1572,8 +1575,13 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                         Dibatalkan
                       </span>
                     )}
-                    <span className={cn(isVoid && "line-through")}>
-                      {entry.keterangan}
+                    <span
+                      className={cn(
+                        isVoid && entry.keterangan && "line-through",
+                        !entry.keterangan && "text-muted-foreground/60",
+                      )}
+                    >
+                      {entry.keterangan || "—"}
                     </span>
                   </td>
 
@@ -1636,7 +1644,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                           void onOpenReceipt(entry);
                         }}
                         title={`Lihat bukti${entry.receipt_name ? `: ${entry.receipt_name}` : ""}`}
-                        aria-label={`Lihat bukti transaksi ${entry.keterangan}`}
+                        aria-label={`Lihat bukti transaksi ${entryLabel}`}
                         className="inline-flex h-7 w-7 items-center justify-center rounded-md text-primary transition-colors hover:bg-primary/10"
                       >
                         <Paperclip className="h-3.5 w-3.5" />
@@ -1658,7 +1666,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                           onOpenDetail(entry);
                         }}
                         title="Detail transaksi"
-                        aria-label={`Detail transaksi ${entry.keterangan}`}
+                        aria-label={`Detail transaksi ${entryLabel}`}
                         className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                       >
                         <Eye className="h-3.5 w-3.5" />
@@ -1673,7 +1681,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                               startEdit(entry);
                             }}
                             title="Ubah transaksi di baris ini"
-                            aria-label={`Ubah transaksi ${entry.keterangan}`}
+                            aria-label={`Ubah transaksi ${entryLabel}`}
                             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary disabled:cursor-not-allowed disabled:opacity-35"
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -1686,7 +1694,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                               onVoid(entry);
                             }}
                             title="Batalkan transaksi"
-                            aria-label={`Batalkan transaksi ${entry.keterangan}`}
+                            aria-label={`Batalkan transaksi ${entryLabel}`}
                             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-35"
                           >
                             <Ban className="h-3.5 w-3.5" />

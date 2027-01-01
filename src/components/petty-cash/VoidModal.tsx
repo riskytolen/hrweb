@@ -64,7 +64,11 @@ export default function VoidModal({
         action: "status_change",
         entityType: "petty_cash_transactions",
         entityId: entry.id,
-        entityLabel: `Batalkan ${formatAmount(entry.cash_in || entry.cash_out)} — ${entry.keterangan.slice(0, 60)}`,
+        entityLabel: `Batalkan ${formatAmount(entry.cash_in || entry.cash_out)}${
+          entry.keterangan.trim()
+            ? ` — ${entry.keterangan.trim().slice(0, 60)}`
+            : ""
+        }`,
         oldData: {
           status: entry.status,
           tanggal: entry.tanggal,
@@ -130,7 +134,7 @@ export default function VoidModal({
           <p className="mt-1 text-xs text-muted-foreground">
             {formatLedgerDate(entry.tanggal)} · {entry.divisiNama}
           </p>
-          <p className="mt-1 text-xs text-foreground">{entry.keterangan}</p>
+          <p className="mt-1 text-xs text-foreground">{entry.keterangan || "—"}</p>
         </div>
 
         <div>

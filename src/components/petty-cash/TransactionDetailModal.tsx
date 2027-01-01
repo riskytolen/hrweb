@@ -99,7 +99,7 @@ export default function TransactionDetailModal({
           <DetailCell label="UNIT">{entry.unit || "—"}</DetailCell>
           <DetailCell label="Keterangan" className="col-span-2">
             <span className="whitespace-pre-wrap break-words font-normal">
-              {entry.keterangan}
+              {entry.keterangan || "—"}
             </span>
           </DetailCell>
           <DetailCell label="Uang Masuk" className="font-mono">

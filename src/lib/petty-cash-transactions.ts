@@ -83,7 +83,9 @@ export async function savePettyCashTransaction({
         action: "update",
         entityType: "petty_cash_transactions",
         entityId: transaction.id,
-        entityLabel: `${formatAmount(draft.amount)} — ${cleanedKeterangan.slice(0, 60)}`,
+        entityLabel: `${formatAmount(draft.amount)}${
+          cleanedKeterangan ? ` — ${cleanedKeterangan.slice(0, 60)}` : ""
+        }`,
         oldData: {
           tanggal: transaction.tanggal,
           category_id: transaction.category_id,
@@ -117,7 +119,9 @@ export async function savePettyCashTransaction({
       action: "create",
       entityType: "petty_cash_transactions",
       entityId: data.id,
-      entityLabel: `${isIncome ? "Top-up" : "Pengeluaran"} ${formatAmount(draft.amount)} — ${cleanedKeterangan.slice(0, 60)}`,
+      entityLabel: `${isIncome ? "Top-up" : "Pengeluaran"} ${formatAmount(draft.amount)}${
+        cleanedKeterangan ? ` — ${cleanedKeterangan.slice(0, 60)}` : ""
+      }`,
       newData: {
         ...payload,
         status: "Aktif",

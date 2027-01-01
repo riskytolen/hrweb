@@ -198,10 +198,11 @@ describe("petty cash validation & format", () => {
     } as const;
 
     expect(validateTransactionDraft({ ...base, type: "expense" })).toBeNull();
-    expect(validateTransactionDraft({ ...base, type: "expense", divisionId: null })).toContain("Divisi");
+    expect(validateTransactionDraft({ ...base, type: "expense", divisionId: null })).toBeNull();
     expect(validateTransactionDraft({ ...base, type: "expense", categoryId: null })).toContain("Kategori");
     expect(validateTransactionDraft({ ...base, type: "expense", amount: 0 })).toContain("Nominal");
-    expect(validateTransactionDraft({ ...base, type: "expense", keterangan: "   " })).toContain("Keterangan");
+    expect(validateTransactionDraft({ ...base, type: "expense", keterangan: "   " })).toBeNull();
+    expect(validateTransactionDraft({ ...base, type: "expense", keterangan: "x".repeat(501) })).toContain("500");
     expect(validateTransactionDraft({ ...base, type: "income", divisionId: null })).toBeNull();
     expect(getTransactionDraftErrors({ ...base, type: "expense" })).toEqual({});
     expect(
@@ -218,8 +219,6 @@ describe("petty cash validation & format", () => {
       tanggal: "Tanggal transaksi belum dipilih.",
       amount: "Nominal harus lebih dari 0.",
       category: "Kategori belum dipilih.",
-      division: "Divisi wajib dipilih untuk pengeluaran.",
-      keterangan: "Keterangan wajib diisi.",
     });
   });
 
@@ -291,6 +290,31 @@ describe("petty cash validation & format", () => {
       bagian_id: 10,
       unit: "TR-01",
       cash_in: 0,
+      cash_out: 45_000,
+    });
+  });
+
+  it("mengizinkan pengeluaran tanpa divisi, unit, bukti, dan keterangan", () => {
+    const payload = buildTransactionPayload({
+      draft: {
+        type: "expense",
+        tanggal: "2027-01-06",
+        categoryId: 1,
+        divisionId: null,
+        unit: "   ",
+        amount: 45_000,
+        keterangan: "   ",
+      },
+      receiptPath: null,
+      receiptName: null,
+      userId: null,
+    });
+    expect(payload).toMatchObject({
+      bagian_id: null,
+      unit: null,
+      keterangan: "",
+      receipt_path: null,
+      receipt_name: null,
       cash_out: 45_000,
     });
   });

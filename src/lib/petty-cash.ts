@@ -408,12 +408,7 @@ export function getTransactionDraftErrors(
     errors.amount = "Nominal terlalu besar.";
   }
   if (!draft.categoryId) errors.category = "Kategori belum dipilih.";
-  if (draft.type === "expense" && !draft.divisionId) {
-    errors.division = "Divisi wajib dipilih untuk pengeluaran.";
-  }
-  if (!draft.keterangan.trim()) {
-    errors.keterangan = "Keterangan wajib diisi.";
-  } else if (draft.keterangan.trim().length > 500) {
+  if (draft.keterangan.trim().length > 500) {
     errors.keterangan = "Keterangan maksimal 500 karakter.";
   }
   return errors;
