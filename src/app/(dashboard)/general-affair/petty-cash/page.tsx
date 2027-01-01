@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowDownUp,
   Building2,
+  Check,
   CheckCircle2,
   ChevronDown,
   Download,
@@ -24,7 +25,6 @@ import {
 } from "lucide-react";
 import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
-import DatePicker from "@/components/ui/DatePicker";
 import Portal from "@/components/ui/Portal";
 import RouteGuard from "@/components/RouteGuard";
 import { useAuth } from "@/components/AuthProvider";
@@ -55,6 +55,8 @@ import { exportLedger, type ExportFormat } from "@/lib/petty-cash-export";
 import CashBookGrid, {
   type CashBookGridHandle,
 } from "@/components/petty-cash/CashBookGrid";
+import SheetDatePicker from "@/components/petty-cash/SheetDatePicker";
+import SheetSelect from "@/components/petty-cash/SheetSelect";
 import TransactionDetailModal from "@/components/petty-cash/TransactionDetailModal";
 import VoidModal from "@/components/petty-cash/VoidModal";
 import SettingsModal from "@/components/petty-cash/SettingsModal";
@@ -98,9 +100,6 @@ const FILTER_GROUP_ORDER = [
   "CSR",
   "PEMASUKAN",
 ];
-
-const FILTER_CONTROL =
-  "h-8 rounded-md border border-border/80 bg-card px-2 text-[11px] font-medium text-foreground outline-none transition-colors hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-55";
 
 function groupDisplayName(group: string): string {
   return group === "PEMASUKAN" ? "TOP-UP" : group;
@@ -576,6 +575,9 @@ export default function PettyCashPage() {
                     type="button"
                     onClick={() => setExportOpen((previous) => !previous)}
                     disabled={loading || displayedEntries.length === 0}
+                    aria-haspopup="menu"
+                    aria-expanded={exportOpen}
+                    aria-controls={exportOpen ? "petty-cash-export-menu" : undefined}
                     className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-card px-2.5 text-[11px] font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 dark:border-slate-700"
                   >
                     <Download className="h-3.5 w-3.5" />
@@ -583,19 +585,35 @@ export default function PettyCashPage() {
                     <ChevronDown className="h-3 w-3 text-muted-foreground" />
                   </button>
                   {exportOpen && (
-                    <div className="absolute right-0 z-40 mt-1.5 w-48 overflow-hidden rounded-lg border border-border bg-card p-1 shadow-xl">
+                    <div
+                      id="petty-cash-export-menu"
+                      role="menu"
+                      aria-label="Format ekspor Buku Kas"
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          setExportOpen(false);
+                          exportRef.current?.querySelector<HTMLButtonElement>(
+                            '[aria-haspopup="menu"]',
+                          )?.focus({ preventScroll: true });
+                        }
+                      }}
+                      className="absolute right-0 z-40 mt-1.5 w-48 animate-scale-in overflow-hidden rounded-xl border border-slate-300 bg-card p-1 shadow-2xl shadow-slate-950/20 dark:border-slate-700"
+                    >
                       <button
                         type="button"
+                        role="menuitem"
                         onClick={() => void handleExport("xlsx")}
-                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-primary/[0.07] hover:text-primary"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-primary/[0.07] hover:text-primary focus-visible:bg-primary/[0.07] focus-visible:outline-none"
                       >
                         <FileSpreadsheet className="h-4 w-4 text-success" />
                         Excel (.xlsx)
                       </button>
                       <button
                         type="button"
+                        role="menuitem"
                         onClick={() => void handleExport("csv")}
-                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-primary/[0.07] hover:text-primary"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-primary/[0.07] hover:text-primary focus-visible:bg-primary/[0.07] focus-visible:outline-none"
                       >
                         <FileText className="h-4 w-4 text-primary" />
                         CSV (.csv)
@@ -613,8 +631,7 @@ export default function PettyCashPage() {
                 <Filter className="h-3 w-3" />
                 Filter
               </span>
-              <DatePicker
-                compact
+              <SheetDatePicker
                 value={filters.startDate}
                 onChange={(value) => applyFilters({ ...filters, startDate: value })}
                 placeholder="Dari tanggal"
@@ -623,8 +640,7 @@ export default function PettyCashPage() {
                 className="w-[134px]"
                 ariaLabel="Filter dari tanggal"
               />
-              <DatePicker
-                compact
+              <SheetDatePicker
                 value={filters.endDate}
                 onChange={(value) => applyFilters({ ...filters, endDate: value })}
                 placeholder="Sampai tanggal"
@@ -633,39 +649,35 @@ export default function PettyCashPage() {
                 className="w-[134px]"
                 ariaLabel="Filter sampai tanggal"
               />
-              <select
-                aria-label="Filter kategori"
+              <SheetSelect
+                ariaLabel="Filter kategori"
                 value={filters.group}
                 disabled={controlsLocked}
-                onChange={(event) =>
-                  applyFilters({ ...filters, group: event.target.value })
-                }
-                className={FILTER_CONTROL}
-              >
-                <option value={PETTY_CASH_ALL_GROUP}>Semua Kategori</option>
-                {groupOptions.map((group) => (
-                  <option key={group} value={group}>
-                    {groupDisplayName(group)}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Filter divisi"
+                onChange={(value) => applyFilters({ ...filters, group: value })}
+                options={[
+                  { value: PETTY_CASH_ALL_GROUP, label: "Semua Kategori" },
+                  ...groupOptions.map((group) => ({
+                    value: group,
+                    label: groupDisplayName(group),
+                  })),
+                ]}
+                className="w-[142px]"
+              />
+              <SheetSelect
+                ariaLabel="Filter divisi"
                 value={filters.divisionId}
                 disabled={controlsLocked}
-                onChange={(event) =>
-                  applyFilters({ ...filters, divisionId: event.target.value })
-                }
-                className={FILTER_CONTROL}
-              >
-                <option value={PETTY_CASH_ALL_DIVISION}>Semua Divisi</option>
-                {divisionOptions.map((division) => (
-                  <option key={division.id} value={String(division.id)}>
-                    {division.nama}
-                  </option>
-                ))}
-                <option value="__NONE__">Tanpa Divisi (Top-up)</option>
-              </select>
+                onChange={(value) => applyFilters({ ...filters, divisionId: value })}
+                options={[
+                  { value: PETTY_CASH_ALL_DIVISION, label: "Semua Divisi" },
+                  ...divisionOptions.map((division) => ({
+                    value: String(division.id),
+                    label: division.nama,
+                  })),
+                  { value: "__NONE__", label: "Tanpa Divisi (Top-up)" },
+                ]}
+                className="w-[142px]"
+              />
               <div className="relative min-w-[180px] flex-1 sm:flex-none">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                 <input
@@ -680,7 +692,7 @@ export default function PettyCashPage() {
                   className="h-8 w-full rounded-md border border-border/80 bg-card pl-8 pr-2.5 text-[11px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-55 sm:w-[220px]"
                 />
               </div>
-              <label className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 text-[10.5px] font-medium text-muted-foreground has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
+              <label className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 text-[10.5px] font-medium text-foreground transition-colors hover:border-primary/40 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
                 <input
                   type="checkbox"
                   checked={filters.showVoided}
@@ -688,8 +700,14 @@ export default function PettyCashPage() {
                   onChange={(event) =>
                     applyFilters({ ...filters, showVoided: event.target.checked })
                   }
-                  className="h-3.5 w-3.5 accent-[var(--primary)]"
+                  className="peer sr-only"
                 />
+                <span
+                  aria-hidden="true"
+                  className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border border-slate-400 bg-card text-transparent transition-colors peer-checked:border-primary peer-checked:bg-primary peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-primary/30 dark:border-slate-500"
+                >
+                  <Check className="h-3 w-3" strokeWidth={3} />
+                </span>
                 Tampilkan batal
               </label>
               <button

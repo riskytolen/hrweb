@@ -15,7 +15,6 @@ import {
   AlertTriangle,
   Ban,
   Check,
-  ChevronDown,
   Eye,
   Loader2,
   Paperclip,
@@ -31,7 +30,6 @@ import {
   PETTY_CASH_RECEIPT_ACCEPT,
   PETTY_CASH_TOPUP_GROUP,
   categoryGroupLabel,
-  categorySelectLabel,
   entryMatchesFilters,
   findTopUpCategory,
   formatAmount,
@@ -46,6 +44,8 @@ import {
   type TransactionFieldErrors,
 } from "@/lib/petty-cash";
 import { savePettyCashTransaction } from "@/lib/petty-cash-transactions";
+import SheetDatePicker from "@/components/petty-cash/SheetDatePicker";
+import SheetSelect from "@/components/petty-cash/SheetSelect";
 
 type NotifyFn = (type: "success" | "error", title: string, message?: string) => void;
 
@@ -96,8 +96,6 @@ const ROW_GUTTER =
   "sticky left-0 z-10 border-b border-r border-slate-300 bg-slate-50 text-center font-mono text-[10px] text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400";
 const EDIT_INPUT =
   "h-9 w-full bg-transparent px-2.5 text-[11.5px] text-foreground outline-none focus:ring-2 focus:ring-inset focus:ring-primary disabled:cursor-not-allowed disabled:bg-muted/30 disabled:text-muted-foreground/55";
-const EDIT_SELECT =
-  "h-9 w-full cursor-cell appearance-none bg-transparent pl-2 pr-5 text-[10.5px] text-foreground outline-none focus:ring-2 focus:ring-inset focus:ring-primary disabled:cursor-not-allowed disabled:bg-muted/30";
 const ERROR_CELL = "bg-danger/[0.055] ring-2 ring-inset ring-danger/65";
 
 type Direction = "income" | "expense" | null;
@@ -770,26 +768,28 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
 
     const target = event.target as HTMLElement;
     if (
-      target.tagName !== "INPUT" ||
+      (target.tagName !== "INPUT" && target.tagName !== "BUTTON") ||
       (target as HTMLInputElement).type === "file"
     ) {
       return;
     }
+    if (!target.hasAttribute("data-grid-field")) return;
+    if (target.getAttribute("aria-expanded") === "true") return;
 
     event.preventDefault();
     const fields = Array.from(
       rootRef.current?.querySelectorAll<HTMLElement>(
-        "input[data-grid-field], select[data-grid-field]",
+        "input[data-grid-field], button[data-grid-field]",
       ) ?? [],
     ).filter(
       (element) =>
-        !(element as HTMLInputElement | HTMLSelectElement).disabled &&
+        !(element as HTMLInputElement | HTMLButtonElement).disabled &&
         element.offsetParent !== null,
     );
     const currentIndex = fields.indexOf(target);
     const next = fields[currentIndex + 1];
     if (next) {
-      next.focus();
+      focusField(next.dataset.gridField as GridField, true);
     } else {
       rootRef.current
         ?.querySelector<HTMLButtonElement>("[data-save-action]")
@@ -929,27 +929,22 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
           </th>
 
           <td className={cn(GRID_LINE, "p-0", activeCell?.rowKey === rowKey && activeCell.column === "tanggal" && "ring-2 ring-inset ring-primary")}>
-            <input
-              type="date"
-              data-grid-field="tanggal"
+            <SheetDatePicker
+              variant="cell"
+              dataGridField="tanggal"
               value={draft.tanggal}
-              max="2099-12-31"
+              maxDate="2099-12-31"
               disabled={saving}
-              aria-label="Tanggal transaksi"
-              aria-invalid={Boolean(fieldErrors.tanggal)}
-              onClick={() => setCellActive(rowKey, "tanggal")}
+              hasError={Boolean(fieldErrors.tanggal)}
+              ariaLabel="Tanggal transaksi"
               onFocus={() => setCellActive(rowKey, "tanggal")}
-              onChange={(event) =>
+              onChange={(value) =>
                 updateDraft(
-                  (current) => ({ ...current, tanggal: event.target.value }),
+                  (current) => ({ ...current, tanggal: value }),
                   ["tanggal"],
                 )
               }
-              className={cn(
-                EDIT_INPUT,
-                "px-2 font-mono text-[10.5px] dark:[color-scheme:dark]",
-                fieldErrors.tanggal && ERROR_CELL,
-              )}
+              className={cn(fieldErrors.tanggal && ERROR_CELL)}
             />
           </td>
 
@@ -968,29 +963,24 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                 —
               </span>
             ) : (
-              <>
-                <select
-                  data-grid-field="divisi"
-                  value={draft.divisionId}
-                  disabled={saving}
-                  aria-label="Divisi"
-                  aria-invalid={Boolean(fieldErrors.division)}
-                  onFocus={() => setCellActive(rowKey, "divisi")}
-                  onChange={(event) => handleDivisionChange(event.target.value)}
-                  className={cn(
-                    EDIT_SELECT,
-                    fieldErrors.division && "ring-2 ring-inset ring-danger/65",
-                  )}
-                >
-                  <option value="">Pilih divisi…</option>
-                  {divisionOptions.map((division) => (
-                    <option key={division.id} value={String(division.id)}>
-                      {division.nama}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
-              </>
+              <SheetSelect
+                variant="cell"
+                dataGridField="divisi"
+                value={draft.divisionId}
+                disabled={saving}
+                hasError={Boolean(fieldErrors.division)}
+                ariaLabel="Divisi"
+                placeholder="Pilih divisi…"
+                onFocus={() => setCellActive(rowKey, "divisi")}
+                onChange={handleDivisionChange}
+                options={[
+                  { value: "", label: "Pilih divisi…" },
+                  ...divisionOptions.map((division) => ({
+                    value: String(division.id),
+                    label: division.nama,
+                  })),
+                ]}
+              />
             )}
           </td>
 
@@ -1009,37 +999,41 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                 TOP-UP
               </span>
             ) : (
-              <>
-                <select
-                  data-grid-field="kategori"
-                  value={draft.categoryId}
-                  disabled={saving}
-                  aria-label="Kategori"
-                  aria-invalid={Boolean(fieldErrors.category)}
-                  title={selectedCategory ? categorySelectLabel(selectedCategory) : undefined}
-                  onFocus={() => setCellActive(rowKey, "kategori")}
-                  onChange={(event) => handleCategoryChange(event.target.value)}
-                  className={cn(
-                    EDIT_SELECT,
-                    "font-semibold",
-                    isIncome && "text-success",
-                    fieldErrors.category && "ring-2 ring-inset ring-danger/65",
-                  )}
-                >
-                  <option value="">Pilih kategori…</option>
-                  {resolvedTopUpCategory && (
-                    <option value={String(resolvedTopUpCategory.id)}>
-                      TOP-UP (Uang Masuk)
-                    </option>
-                  )}
-                  {expenseCategories.map((category) => (
-                    <option key={category.id} value={String(category.id)}>
-                      {categorySelectLabel(category)}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
-              </>
+              <SheetSelect
+                variant="cell"
+                dataGridField="kategori"
+                value={draft.categoryId}
+                disabled={saving}
+                hasError={Boolean(fieldErrors.category)}
+                ariaLabel="Kategori"
+                placeholder="Pilih kategori…"
+                triggerTextClassName={cn(
+                  "font-semibold text-foreground",
+                  isIncome && "text-success",
+                )}
+                onFocus={() => setCellActive(rowKey, "kategori")}
+                onChange={handleCategoryChange}
+                options={[
+                  { value: "", label: "Pilih kategori…" },
+                  ...(resolvedTopUpCategory
+                    ? [{
+                        value: String(resolvedTopUpCategory.id),
+                        label: "TOP-UP (Uang Masuk)",
+                        shortLabel: "TOP-UP",
+                      }]
+                    : []),
+                  ...expenseCategories.map((category) => ({
+                    value: String(category.id),
+                    label: category.nama,
+                    shortLabel:
+                      category.grup === "KATEGORI 1"
+                        ? `KAT. ${category.subgrup ?? "1"}`
+                        : categoryGroupLabel(category),
+                    description: categoryGroupLabel(category),
+                    color: category.color,
+                  })),
+                ]}
+              />
             )}
           </td>
 
