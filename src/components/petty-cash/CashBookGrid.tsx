@@ -1018,12 +1018,12 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                     : []),
                   ...expenseCategories.map((category) => ({
                     value: String(category.id),
-                    label: category.nama,
+                    label: categoryGroupLabel(category),
                     shortLabel:
                       category.grup === "KATEGORI 1"
                         ? `KAT. ${category.subgrup ?? "1"}`
                         : categoryGroupLabel(category),
-                    description: categoryGroupLabel(category),
+                    description: category.nama,
                     color: category.color,
                   })),
                 ]}
