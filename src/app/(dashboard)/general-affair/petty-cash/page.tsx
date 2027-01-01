@@ -14,17 +14,13 @@ import {
   Filter,
   FilterX,
   Loader2,
-  Plus,
   RefreshCw,
   Search,
-  Settings,
   Table2,
   Tags,
   Truck,
-  Wallet,
   X,
 } from "lucide-react";
-import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
 import Portal from "@/components/ui/Portal";
 import RouteGuard from "@/components/RouteGuard";
@@ -61,7 +57,6 @@ import SheetDatePicker from "@/components/petty-cash/SheetDatePicker";
 import SheetSelect from "@/components/petty-cash/SheetSelect";
 import TransactionDetailModal from "@/components/petty-cash/TransactionDetailModal";
 import VoidModal from "@/components/petty-cash/VoidModal";
-import SettingsModal from "@/components/petty-cash/SettingsModal";
 import {
   CategorySheet,
   DivisionSheet,
@@ -177,7 +172,6 @@ export default function PettyCashPage() {
 
   const [detailEntry, setDetailEntry] = useState<LedgerEntry | null>(null);
   const [voidEntry, setVoidEntry] = useState<LedgerEntry | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const exportRef = useRef<HTMLDivElement>(null);
 
@@ -484,35 +478,6 @@ export default function PettyCashPage() {
   return (
     <RouteGuard permission="petty-cash">
       <div className="animate-fade-in space-y-3">
-        <PageHeader
-          title="Petty Cash"
-          description="Buku kas kecil — catat transaksi langsung di lembar kerja."
-          icon={Wallet}
-          actions={
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                icon={Settings}
-                onClick={() => setSettingsOpen(true)}
-                disabled={loading}
-              >
-                Pengaturan
-              </Button>
-              {activeSheet === "buku-kas" && canInput && (
-                <Button
-                  size="sm"
-                  icon={Plus}
-                  onClick={() => gridRef.current?.startCreate()}
-                  disabled={loading || Boolean(loadError)}
-                >
-                  Baris Baru
-                </Button>
-              )}
-            </>
-          }
-        />
-
         {loadError && (
           <div
             role="alert"
@@ -895,16 +860,6 @@ export default function PettyCashPage() {
             entry={voidEntry}
             onClose={() => setVoidEntry(null)}
             onVoided={fetchTransactions}
-            notify={notify}
-          />
-        )}
-
-        {settingsOpen && (
-          <SettingsModal
-            settings={settings}
-            canEdit={canEdit}
-            onClose={() => setSettingsOpen(false)}
-            onSaved={fetchSettings}
             notify={notify}
           />
         )}
