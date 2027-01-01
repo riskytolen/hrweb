@@ -15,6 +15,7 @@ interface SaveTransactionParams {
     tanggal: string;
     category_id: number;
     bagian_id: number | null;
+    unit: string | null;
     keterangan: string;
     cash_in: number;
     cash_out: number;
@@ -87,6 +88,7 @@ export async function savePettyCashTransaction({
           tanggal: transaction.tanggal,
           category_id: transaction.category_id,
           bagian_id: transaction.bagian_id,
+          unit: transaction.unit,
           keterangan: transaction.keterangan,
           cash_in: transaction.cash_in,
           cash_out: transaction.cash_out,

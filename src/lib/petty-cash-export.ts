@@ -5,9 +5,10 @@ export type ExportFormat = "xlsx" | "csv";
 const HEADERS = [
   "No.",
   "Tanggal",
-  "Divisi",
   "Kategori",
   "Subkategori",
+  "Divisi",
+  "UNIT",
   "Keterangan",
   "Uang Masuk",
   "Uang Keluar",
@@ -26,9 +27,10 @@ export function buildLedgerExportRows(
     rows.push([
       index + 1,
       entry.tanggal,
-      entry.divisiNama,
       entry.kategori,
       entry.subkategori,
+      entry.divisiNama,
+      entry.unit ?? "",
       entry.keterangan,
       entry.cash_in || "",
       entry.cash_out || "",
@@ -39,6 +41,7 @@ export function buildLedgerExportRows(
   });
 
   rows.push([
+    "",
     "",
     "",
     "",

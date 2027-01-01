@@ -76,15 +76,16 @@ interface CashBookGridProps {
 
 const COLUMNS = [
   { key: "tanggal", letter: "A", label: "Tanggal", widthClass: "w-[116px]", align: "left" },
-  { key: "divisi", letter: "B", label: "Divisi", widthClass: "w-[100px]", align: "left" },
-  { key: "kategori", letter: "C", label: "Kategori", widthClass: "w-[120px]", align: "left" },
-  { key: "subkategori", letter: "D", label: "Subkategori", widthClass: "w-[108px]", align: "left" },
-  { key: "keterangan", letter: "E", label: "Keterangan", widthClass: "", align: "left" },
-  { key: "masuk", letter: "F", label: "Uang Masuk (Rp)", widthClass: "w-[106px]", align: "right" },
-  { key: "keluar", letter: "G", label: "Uang Keluar (Rp)", widthClass: "w-[106px]", align: "right" },
-  { key: "saldo", letter: "H", label: "Saldo (Rp)", widthClass: "w-[110px]", align: "right" },
-  { key: "bukti", letter: "I", label: "Bukti", widthClass: "w-[52px]", align: "center" },
-  { key: "aksi", letter: "J", label: "Aksi", widthClass: "w-[84px]", align: "center" },
+  { key: "kategori", letter: "B", label: "Kategori", widthClass: "w-[120px]", align: "left" },
+  { key: "subkategori", letter: "C", label: "Subkategori", widthClass: "w-[108px]", align: "left" },
+  { key: "divisi", letter: "D", label: "Divisi", widthClass: "w-[100px]", align: "left" },
+  { key: "unit", letter: "E", label: "UNIT", widthClass: "w-[100px]", align: "left" },
+  { key: "keterangan", letter: "F", label: "Keterangan", widthClass: "", align: "left" },
+  { key: "masuk", letter: "G", label: "Uang Masuk (Rp)", widthClass: "w-[106px]", align: "right" },
+  { key: "keluar", letter: "H", label: "Uang Keluar (Rp)", widthClass: "w-[106px]", align: "right" },
+  { key: "saldo", letter: "I", label: "Saldo (Rp)", widthClass: "w-[110px]", align: "right" },
+  { key: "bukti", letter: "J", label: "Bukti", widthClass: "w-[52px]", align: "center" },
+  { key: "aksi", letter: "K", label: "Aksi", widthClass: "w-[84px]", align: "center" },
 ] as const;
 
 type ColumnKey = (typeof COLUMNS)[number]["key"];
@@ -104,6 +105,7 @@ interface EntryDraft {
   tanggal: string;
   divisionId: string;
   categoryId: string;
+  unit: string;
   keterangan: string;
   amountIn: number;
   amountOut: number;
@@ -119,7 +121,7 @@ interface EditingState {
 }
 
 type GridFieldErrors = TransactionFieldErrors & { receipt?: string };
-type GridField = "tanggal" | "divisi" | "kategori" | "keterangan" | "masuk" | "keluar" | "bukti";
+type GridField = "tanggal" | "kategori" | "divisi" | "unit" | "keterangan" | "masuk" | "keluar" | "bukti";
 
 interface ActiveCell {
   rowKey: string;
@@ -131,6 +133,7 @@ function emptyDraft(): EntryDraft {
     tanggal: localDateStr(),
     divisionId: "",
     categoryId: "",
+    unit: "",
     keterangan: "",
     amountIn: 0,
     amountOut: 0,
@@ -236,6 +239,8 @@ function cellTextForEntry(entry: LedgerEntry, column: ColumnKey): string {
       return entry.kategori;
     case "subkategori":
       return entry.subkategori;
+    case "unit":
+      return entry.unit ?? "—";
     case "keterangan":
       return entry.keterangan;
     case "masuk":
@@ -452,6 +457,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
           tanggal: entry.tanggal,
           divisionId: entry.bagian_id ? String(entry.bagian_id) : "",
           categoryId: String(entry.category_id),
+          unit: entry.unit ?? "",
           keterangan: entry.keterangan,
           amountIn: Number(entry.cash_in) || 0,
           amountOut: Number(entry.cash_out) || 0,
@@ -654,6 +660,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
         isIncome || !draft.divisionId ? null : Number(draft.divisionId),
       amount: isIncome ? draft.amountIn : draft.amountOut,
       keterangan: draft.keterangan,
+      unit: draft.unit,
     };
 
     const nextErrors = getTransactionDraftErrors(transactionDraft);
@@ -844,6 +851,9 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
             ? "TOP-UP"
             : selectedCategory?.nama ?? "";
           break;
+        case "unit":
+          activeValue = draft.unit;
+          break;
         case "keterangan":
           activeValue = draft.keterangan;
           break;
@@ -952,42 +962,6 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
             className={cn(
               GRID_LINE,
               "relative p-0",
-              isIncome && "bg-muted/20",
-              fieldErrors.division && "bg-danger/[0.055]",
-              activeCell?.rowKey === rowKey && activeCell.column === "divisi" && "ring-2 ring-inset ring-primary",
-            )}
-            onClick={() => setCellActive(rowKey, "divisi")}
-          >
-            {isIncome ? (
-              <span className="flex h-9 items-center px-2.5 text-[11px] text-muted-foreground">
-                —
-              </span>
-            ) : (
-              <SheetSelect
-                variant="cell"
-                dataGridField="divisi"
-                value={draft.divisionId}
-                disabled={saving}
-                hasError={Boolean(fieldErrors.division)}
-                ariaLabel="Divisi"
-                placeholder="Pilih divisi…"
-                onFocus={() => setCellActive(rowKey, "divisi")}
-                onChange={handleDivisionChange}
-                options={[
-                  { value: "", label: "Pilih divisi…" },
-                  ...divisionOptions.map((division) => ({
-                    value: String(division.id),
-                    label: division.nama,
-                  })),
-                ]}
-              />
-            )}
-          </td>
-
-          <td
-            className={cn(
-              GRID_LINE,
-              "relative p-0",
               categoryLocked && "bg-success/[0.04]",
               fieldErrors.category && "bg-danger/[0.055]",
               activeCell?.rowKey === rowKey && activeCell.column === "kategori" && "ring-2 ring-inset ring-primary",
@@ -1055,6 +1029,65 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                 ? resolvedTopUpCategory?.nama ?? "TOP-UP"
                 : selectedCategory?.nama ?? "—"}
             </span>
+          </td>
+
+          <td
+            className={cn(
+              GRID_LINE,
+              "relative p-0",
+              isIncome && "bg-muted/20",
+              fieldErrors.division && "bg-danger/[0.055]",
+              activeCell?.rowKey === rowKey && activeCell.column === "divisi" && "ring-2 ring-inset ring-primary",
+            )}
+            onClick={() => setCellActive(rowKey, "divisi")}
+          >
+            {isIncome ? (
+              <span className="flex h-9 items-center px-2.5 text-[11px] text-muted-foreground">
+                —
+              </span>
+            ) : (
+              <SheetSelect
+                variant="cell"
+                dataGridField="divisi"
+                value={draft.divisionId}
+                disabled={saving}
+                hasError={Boolean(fieldErrors.division)}
+                ariaLabel="Divisi"
+                placeholder="Pilih divisi…"
+                onFocus={() => setCellActive(rowKey, "divisi")}
+                onChange={handleDivisionChange}
+                options={[
+                  { value: "", label: "Pilih divisi…" },
+                  ...divisionOptions.map((division) => ({
+                    value: String(division.id),
+                    label: division.nama,
+                  })),
+                ]}
+              />
+            )}
+          </td>
+
+          <td
+            className={cn(
+              GRID_LINE,
+              "p-0",
+              activeCell?.rowKey === rowKey && activeCell.column === "unit" && "ring-2 ring-inset ring-primary",
+            )}
+          >
+            <input
+              type="text"
+              data-grid-field="unit"
+              value={draft.unit}
+              disabled={saving}
+              maxLength={100}
+              placeholder="Unit…"
+              aria-label="UNIT"
+              onFocus={() => setCellActive(rowKey, "unit")}
+              onChange={(event) =>
+                updateDraft((current) => ({ ...current, unit: event.target.value }))
+              }
+              className={cn(EDIT_INPUT, "placeholder:text-muted-foreground/55")}
+            />
           </td>
 
           <td
@@ -1307,7 +1340,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
         ref={scrollRef}
         className="h-[calc(100dvh-11rem)] max-h-[920px] min-h-[640px] overflow-auto overscroll-contain bg-card"
       >
-        <table className="w-full min-w-[1110px] table-fixed border-separate border-spacing-0 text-left">
+        <table className="w-full min-w-[1240px] table-fixed border-separate border-spacing-0 text-left">
           <colgroup>
             <col className="w-[42px]" />
             {COLUMNS.map((column) => (
@@ -1464,17 +1497,6 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                   </td>
 
                   <td
-                    {...selectableCell("divisi")}
-                    className={cn(
-                      selectableCell("divisi").className,
-                      "truncate px-2.5 text-[10.5px] font-medium",
-                    )}
-                    title={entry.divisiNama}
-                  >
-                    {entry.divisiNama}
-                  </td>
-
-                  <td
                     {...selectableCell("kategori")}
                     className={cn(
                       selectableCell("kategori").className,
@@ -1495,6 +1517,28 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                     title={entry.subkategori}
                   >
                     {entry.subkategori}
+                  </td>
+
+                  <td
+                    {...selectableCell("divisi")}
+                    className={cn(
+                      selectableCell("divisi").className,
+                      "truncate px-2.5 text-[10.5px] font-medium",
+                    )}
+                    title={entry.divisiNama}
+                  >
+                    {entry.divisiNama}
+                  </td>
+
+                  <td
+                    {...selectableCell("unit")}
+                    className={cn(
+                      selectableCell("unit").className,
+                      "truncate px-2.5 text-[10.5px]",
+                    )}
+                    title={entry.unit ?? undefined}
+                  >
+                    {entry.unit || "—"}
                   </td>
 
                   <td
@@ -1689,7 +1733,7 @@ const CashBookGrid = forwardRef<CashBookGridHandle, CashBookGridProps>(function 
                 Σ
               </td>
               <td
-                colSpan={5}
+                colSpan={6}
                 className="truncate border-r border-t border-slate-300 px-2.5 text-[10px] uppercase tracking-[0.06em] text-slate-600 dark:border-slate-700 dark:text-slate-300"
               >
                 Total sesuai filter

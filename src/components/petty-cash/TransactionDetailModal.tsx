@@ -93,11 +93,10 @@ export default function TransactionDetailModal({
           >
             {entry.status}
           </DetailCell>
-          <DetailCell label="Divisi">{entry.divisiNama}</DetailCell>
           <DetailCell label="Kategori">{entry.kategori}</DetailCell>
-          <DetailCell label="Subkategori" className="col-span-2">
-            {entry.subkategori}
-          </DetailCell>
+          <DetailCell label="Subkategori">{entry.subkategori}</DetailCell>
+          <DetailCell label="Divisi">{entry.divisiNama}</DetailCell>
+          <DetailCell label="UNIT">{entry.unit || "—"}</DetailCell>
           <DetailCell label="Keterangan" className="col-span-2">
             <span className="whitespace-pre-wrap break-words font-normal">
               {entry.keterangan}

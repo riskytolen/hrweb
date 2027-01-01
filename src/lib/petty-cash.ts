@@ -316,6 +316,7 @@ export interface TransactionDraft {
   tanggal: string;
   categoryId: number | null;
   divisionId: number | null;
+  unit?: string;
   amount: number;
   keterangan: string;
 }
@@ -339,7 +340,7 @@ export function buildTransactionPayload({
     tanggal: draft.tanggal,
     category_id: draft.categoryId as number,
     bagian_id: isIncome ? null : draft.divisionId,
-    unit: null,
+    unit: draft.unit?.trim() || null,
     keterangan: draft.keterangan.trim(),
     cash_in: isIncome ? draft.amount : 0,
     cash_out: isIncome ? 0 : draft.amount,

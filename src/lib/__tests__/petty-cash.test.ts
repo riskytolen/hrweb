@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildLedgerExportRows } from "@/lib/petty-cash-export";
 import {
   buildLedger,
   buildTransactionPayload,
@@ -251,6 +252,7 @@ describe("petty cash validation & format", () => {
       tanggal: "2027-01-05",
       category_id: 2,
       bagian_id: null,
+      unit: null,
       cash_in: 5_000_000,
       cash_out: 0,
       keterangan: "Top-up kas",
@@ -265,6 +267,7 @@ describe("petty cash validation & format", () => {
         tanggal: "2027-01-06",
         categoryId: 1,
         divisionId: 10,
+        unit: "  TR-01  ",
         amount: 45_000,
         keterangan: "Isi bensin",
       },
@@ -275,9 +278,28 @@ describe("petty cash validation & format", () => {
     expect(expense).toMatchObject({
       category_id: 1,
       bagian_id: 10,
+      unit: "TR-01",
       cash_in: 0,
       cash_out: 45_000,
     });
+  });
+
+  it("mengekspor UNIT tepat setelah Divisi tanpa menggeser kolom total", () => {
+    const entries = buildLedger(
+      [tx({ unit: "TR-01", cash_out: 45_000 })],
+      categories,
+      divisions,
+      0,
+    );
+    const rows = buildLedgerExportRows(entries, summarizeEntries(entries));
+
+    expect(rows[0]).toEqual([
+      "No.", "Tanggal", "Kategori", "Subkategori", "Divisi", "UNIT",
+      "Keterangan", "Uang Masuk", "Uang Keluar", "Saldo", "Bukti", "Status",
+    ]);
+    expect(rows[1][5]).toBe("TR-01");
+    expect(rows[2]).toHaveLength(rows[0].length);
+    expect(rows[2][8]).toBe(45_000);
   });
 
   it("memvalidasi file bukti", () => {
