@@ -672,6 +672,10 @@ export interface DbPettyCashSettings {
 export interface DbPettyCashCategory {
   id: number;
   nama: string;
+  /** Kelompok tampilan, mis. "KATEGORI 1", "GA", "PEMASUKAN". */
+  grup: string;
+  /** Subkelompok khusus KATEGORI 1: "1A" atau "1B". */
+  subgrup: string | null;
   icon: string | null;
   color: string;
   type: "income" | "expense" | "both";
@@ -700,13 +704,21 @@ export interface DbPettyCashTransaction {
   id: number;
   tanggal: string;
   category_id: number;
-  bagian_id: number;
+  bagian_id: number | null;
   unit: string | null;
   keterangan: string;
   cash_in: number;
   cash_out: number;
   receipt_url: string | null;
+  /** Path objek di bucket privat `petty-cash-receipts`. */
+  receipt_path: string | null;
+  receipt_name: string | null;
+  status: "Aktif" | "Dibatalkan";
+  void_reason: string | null;
+  voided_at: string | null;
+  voided_by: string | null;
   created_by: string | null;
+  updated_by: string | null;
   created_at: string;
   updated_at: string;
   // joined

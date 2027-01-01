@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildLedger,
+  filterLedger,
+  findTopUpCategory,
+  formatAmount,
+  formatSignedAmount,
+  getCurrentBalance,
+  sanitizeFileName,
+  sortLedger,
+  summarizeEntries,
+  validateReceiptFile,
+  validateTransactionDraft,
+  type LedgerFilters,
+  type LedgerTransaction,
+} from "@/lib/petty-cash";
+import type { DbPettyCashBagian, DbPettyCashCategory } from "@/lib/supabase";
+
+const categories: DbPettyCashCategory[] = [
+  {
+    id: 1,
+    nama: "BBM",
+    grup: "KATEGORI 1",
+    subgrup: "1A",
+    icon: null,
+    color: "#0f766e",
+    type: "expense",
+    urutan: 1,
+    status: "Aktif",
+    created_at: "2027-01-01T00:00:00Z",
+  },
+  {
+    id: 2,
+    nama: "TOP-UP",
+    grup: "PEMASUKAN",
+    subgrup: null,
+    icon: null,
+    color: "#15803d",
+    type: "income",
+    urutan: 2,
+    status: "Aktif",
+    created_at: "2027-01-01T00:00:00Z",
+  },
+  {
+    id: 3,
+    nama: "ATK",
+    grup: "GA",
+    subgrup: null,
+    icon: null,
+    color: "#6d28d9",
+    type: "expense",
+    urutan: 3,
+    status: "Aktif",
+    created_at: "2027-01-01T00:00:00Z",
+  },
+];
+
+const divisions: DbPettyCashBagian[] = [
+  { id: 10, nama: "GUDANG", urutan: 1, status: "Aktif", created_at: "2027-01-01T00:00:00Z" },
+  { id: 11, nama: "GA", urutan: 2, status: "Aktif", created_at: "2027-01-01T00:00:00Z" },
+];
+
+function tx(overrides: Partial<LedgerTransaction> & { id: number; tanggal: string }): LedgerTransaction {
+  return {
+    category_id: 1,
+    bagian_id: 10,
+    unit: null,
+    keterangan: "Transaksi",
+    cash_in: 0,
+    cash_out: 0,
+    receipt_url: null,
+    receipt_path: null,
+    receipt_name: null,
+    status: "Aktif",
+    void_reason: null,
+    voided_at: null,
+    voided_by: null,
+    created_by: null,
+    updated_by: null,
+    created_at: "2027-01-01T00:00:00Z",
+    updated_at: "2027-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+const defaultFilters: LedgerFilters = {
+  startDate: "",
+  endDate: "",
+  group: "",
+  divisionId: "",
+  search: "",
+  showVoided: true,
+};
+
+describe("petty cash ledger", () => {
+  const transactions: LedgerTransaction[] = [
+    tx({ id: 3, tanggal: "2027-01-03", category_id: 3, bagian_id: 11, cash_out: 50_000, keterangan: "Beli ATK" }),
+    tx({ id: 1, tanggal: "2027-01-01", category_id: 2, bagian_id: null, cash_in: 1_000_000, keterangan: "Top up" }),
+    tx({ id: 2, tanggal: "2027-01-02", category_id: 1, cash_out: 150_000, keterangan: "Isi bensin" }),
+    tx({
+      id: 4,
+      tanggal: "2027-01-02",
+      category_id: 1,
+      cash_out: 999_000,
+      keterangan: "Salah input",
+      status: "Dibatalkan",
+      void_reason: "Duplikat",
+      voided_at: "2027-01-02T08:00:00Z",
+    }),
+  ];
+
+  it("menghitung saldo berjalan secara kronologis dan mengabaikan yang dibatalkan", () => {
+    const ledger = buildLedger(transactions, categories, divisions, 250_000);
+
+    expect(ledger.map((row) => row.id)).toEqual([1, 2, 4, 3]);
+    expect(ledger.map((row) => row.saldoSetelah)).toEqual([1_250_000, 1_100_000, null, 1_050_000]);
+    expect(getCurrentBalance(ledger, 250_000)).toBe(1_050_000);
+    expect(ledger.find((row) => row.id === 2)).toMatchObject({
+      kategori: "KATEGORI 1 · 1A",
+      subkategori: "BBM",
+      divisiNama: "GUDANG",
+    });
+    expect(ledger.find((row) => row.id === 1)).toMatchObject({
+      kategori: "TOP-UP",
+      divisiNama: "—",
+    });
+  });
+
+  it("merangkum hanya transaksi aktif tetapi menghitung transaksi dibatalkan terpisah", () => {
+    const ledger = buildLedger(transactions, categories, divisions, 250_000);
+    const summary = summarizeEntries(ledger);
+
+    expect(summary).toEqual({
+      totalIn: 1_000_000,
+      totalOut: 200_000,
+      activeCount: 3,
+      voidCount: 1,
+      totalCount: 4,
+    });
+  });
+
+  it("memfilter berdasarkan tanggal, grup, divisi, pencarian, dan status batal", () => {
+    const ledger = buildLedger(transactions, categories, divisions, 0);
+
+    expect(filterLedger(ledger, { ...defaultFilters, showVoided: false }).map((row) => row.id)).toEqual([1, 2, 3]);
+    expect(filterLedger(ledger, { ...defaultFilters, group: "GA" }).map((row) => row.id)).toEqual([3]);
+    expect(filterLedger(ledger, { ...defaultFilters, divisionId: "11" }).map((row) => row.id)).toEqual([3]);
+    expect(filterLedger(ledger, { ...defaultFilters, divisionId: "__NONE__" }).map((row) => row.id)).toEqual([1]);
+    expect(
+      filterLedger(ledger, {
+        ...defaultFilters,
+        startDate: "2027-01-02",
+        endDate: "2027-01-02",
+        showVoided: false,
+      }).map((row) => row.id),
+    ).toEqual([2]);
+    expect(filterLedger(ledger, { ...defaultFilters, search: "bensin" }).map((row) => row.id)).toEqual([2]);
+  });
+
+  it("mengurutkan tanpa mengubah saldo berjalan yang sudah dihitung", () => {
+    const ledger = buildLedger(transactions, categories, divisions, 0);
+    const newestFirst = sortLedger(ledger, "desc");
+
+    expect(newestFirst.map((row) => row.id)).toEqual([3, 4, 2, 1]);
+    expect(newestFirst.find((row) => row.id === 1)?.saldoSetelah).toBe(1_000_000);
+    expect(newestFirst.find((row) => row.id === 3)?.saldoSetelah).toBe(800_000);
+  });
+
+  it("menemukan kategori top-up aktif", () => {
+    expect(findTopUpCategory(categories)?.id).toBe(2);
+    expect(findTopUpCategory(categories.map((cat) => ({ ...cat, status: "Tidak Aktif" as const })))).toBeNull();
+  });
+});
+
+describe("petty cash validation & format", () => {
+  it("memvalidasi transaksi pengeluaran dan pemasukan", () => {
+    const base = {
+      tanggal: "2027-01-01",
+      categoryId: 1,
+      divisionId: 10,
+      amount: 25_000,
+      keterangan: "BBM",
+    } as const;
+
+    expect(validateTransactionDraft({ ...base, type: "expense" })).toBeNull();
+    expect(validateTransactionDraft({ ...base, type: "expense", divisionId: null })).toContain("Divisi");
+    expect(validateTransactionDraft({ ...base, type: "expense", categoryId: null })).toContain("Kategori");
+    expect(validateTransactionDraft({ ...base, type: "expense", amount: 0 })).toContain("Nominal");
+    expect(validateTransactionDraft({ ...base, type: "expense", keterangan: "   " })).toContain("Keterangan");
+    expect(validateTransactionDraft({ ...base, type: "income", divisionId: null })).toBeNull();
+  });
+
+  it("memvalidasi file bukti", () => {
+    expect(validateReceiptFile({ size: 100, type: "image/png" } as File)).toBeNull();
+    expect(validateReceiptFile({ size: 10, type: "image/gif" } as File)).toContain("Format");
+    expect(validateReceiptFile({ size: 6 * 1024 * 1024, type: "application/pdf" } as File)).toContain("5 MB");
+    expect(validateReceiptFile({ size: 0, type: "image/png" } as File)).toContain("kosong");
+  });
+
+  it("membersihkan nama file dan format angka", () => {
+    expect(sanitizeFileName("  nota: bbm / Jan 2027.pdf ")).toBe("nota-bbm-Jan-2027.pdf");
+    expect(formatAmount(1_250_000)).toBe("1.250.000");
+    expect(formatSignedAmount(-75_000)).toBe("-75.000");
+  });
+});
