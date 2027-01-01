@@ -17,6 +17,7 @@ interface DatePickerProps {
   disabled?: boolean;
   hasError?: boolean;
   clearable?: boolean;
+  compact?: boolean;
   id?: string;
   ariaLabel?: string;
 }
@@ -31,6 +32,7 @@ export default function DatePicker({
   disabled = false,
   hasError = false,
   clearable = false,
+  compact = false,
   id,
   ariaLabel,
 }: DatePickerProps) {
@@ -113,29 +115,40 @@ export default function DatePicker({
         aria-expanded={open}
         data-has-error={hasError ? "true" : undefined}
         className={cn(
-          "flex h-[42px] w-full items-center gap-2 rounded-xl border px-3 text-left text-sm shadow-sm transition-all outline-none",
-          clearable && hasValue && "pr-9",
+          "flex w-full items-center border text-left transition-all outline-none",
+          compact
+            ? "h-8 gap-1.5 rounded-md px-2 text-xs shadow-none"
+            : "h-[42px] gap-2 rounded-xl px-3 text-sm shadow-sm",
+          clearable && hasValue && (compact ? "pr-7" : "pr-9"),
           hasError
-            ? "border-danger/70 bg-danger/[0.03] focus-visible:border-danger focus-visible:ring-4 focus-visible:ring-danger/10"
+            ? compact
+              ? "border-danger/70 bg-danger/[0.03] focus-visible:border-danger focus-visible:ring-2 focus-visible:ring-danger/10"
+              : "border-danger/70 bg-danger/[0.03] focus-visible:border-danger focus-visible:ring-4 focus-visible:ring-danger/10"
             : disabled
               ? "border-border/70 bg-muted/40 opacity-60 shadow-none"
               : open
-                ? "border-primary bg-card ring-4 ring-primary/10"
-                : "border-border/80 bg-card hover:border-primary/40 focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/10",
+                ? compact
+                  ? "border-primary bg-card ring-2 ring-primary/15"
+                  : "border-primary bg-card ring-4 ring-primary/10"
+                : compact
+                  ? "border-border/80 bg-card hover:border-primary/40 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/15"
+                  : "border-border/80 bg-card hover:border-primary/40 focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/10",
           disabled && "cursor-not-allowed",
           hasValue ? "text-foreground" : "text-muted-foreground/60",
         )}
       >
         <Calendar
           className={cn(
-            "h-4 w-4 shrink-0",
+            "shrink-0",
+            compact ? "h-3.5 w-3.5" : "h-4 w-4",
             hasError ? "text-danger" : open ? "text-primary" : "text-muted-foreground",
           )}
         />
         <span className="flex-1 truncate font-medium">{hasValue ? formatDateId(value) : placeholder}</span>
         <ChevronDown
           className={cn(
-            "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200",
+            "shrink-0 text-muted-foreground transition-transform duration-200",
+            compact ? "h-3 w-3" : "h-4 w-4",
             open && "rotate-180 text-primary",
           )}
         />
@@ -146,9 +159,12 @@ export default function DatePicker({
           type="button"
           onClick={() => onChange("")}
           aria-label="Hapus tanggal"
-          className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className={cn(
+            "absolute top-1/2 flex -translate-y-1/2 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            compact ? "right-1 h-5 w-5 rounded" : "right-2 h-7 w-7 rounded-lg",
+          )}
         >
-          <X className="h-3.5 w-3.5" />
+          <X className={compact ? "h-3 w-3" : "h-3.5 w-3.5"} />
         </button>
       )}
 

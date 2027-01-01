@@ -365,7 +365,7 @@ export function CategorySheet({
           {activeCount} aktif dari {totalCount} item kategori pengeluaran
         </span>
         <span>
-          {topUp ? "Top-up dicatat lewat tombol Tambah Transaksi (Uang Masuk)." : "Kategori TOP-UP belum tersedia."}
+          {topUp ? "Top-up dicatat lewat baris baru pada kolom Uang Masuk." : "Kategori TOP-UP belum tersedia."}
         </span>
       </div>
 

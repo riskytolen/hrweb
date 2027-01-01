@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLedger,
+  buildTransactionPayload,
+  entryMatchesFilters,
   filterLedger,
   findTopUpCategory,
   formatAmount,
   formatSignedAmount,
   getCurrentBalance,
+  getTransactionDraftErrors,
   sanitizeFileName,
   sortLedger,
   summarizeEntries,
@@ -188,6 +191,93 @@ describe("petty cash validation & format", () => {
     expect(validateTransactionDraft({ ...base, type: "expense", amount: 0 })).toContain("Nominal");
     expect(validateTransactionDraft({ ...base, type: "expense", keterangan: "   " })).toContain("Keterangan");
     expect(validateTransactionDraft({ ...base, type: "income", divisionId: null })).toBeNull();
+    expect(getTransactionDraftErrors({ ...base, type: "expense" })).toEqual({});
+    expect(
+      getTransactionDraftErrors({
+        ...base,
+        type: "expense",
+        tanggal: "",
+        divisionId: null,
+        categoryId: null,
+        amount: 0,
+        keterangan: "",
+      }),
+    ).toEqual({
+      tanggal: "Tanggal transaksi belum dipilih.",
+      amount: "Nominal harus lebih dari 0.",
+      category: "Kategori belum dipilih.",
+      division: "Divisi wajib dipilih untuk pengeluaran.",
+      keterangan: "Keterangan wajib diisi.",
+    });
+  });
+
+  it("mencocokkan satu baris dengan filter yang sama seperti daftar ledger", () => {
+    const ledger = buildLedger(
+      [
+        tx({
+          id: 3,
+          tanggal: "2027-01-03",
+          category_id: 3,
+          bagian_id: 11,
+          cash_out: 50_000,
+          keterangan: "Beli ATK",
+        }),
+      ],
+      categories,
+      divisions,
+      0,
+    );
+    const filtered = filterLedger(ledger, { ...defaultFilters, group: "GA" });
+    expect(filtered).toHaveLength(1);
+    expect(entryMatchesFilters(filtered[0], { ...defaultFilters, group: "GA" })).toBe(true);
+    expect(entryMatchesFilters(filtered[0], { ...defaultFilters, divisionId: "10" })).toBe(false);
+  });
+
+  it("menyusun payload dengan satu arah kas dan divisi hanya untuk pengeluaran", () => {
+    const income = buildTransactionPayload({
+      draft: {
+        type: "income",
+        tanggal: "2027-01-05",
+        categoryId: 2,
+        divisionId: 10,
+        amount: 5_000_000,
+        keterangan: "  Top-up kas  ",
+      },
+      receiptPath: "2027/nota.pdf",
+      receiptName: "nota.pdf",
+      userId: "user-1",
+    });
+    expect(income).toMatchObject({
+      tanggal: "2027-01-05",
+      category_id: 2,
+      bagian_id: null,
+      cash_in: 5_000_000,
+      cash_out: 0,
+      keterangan: "Top-up kas",
+      receipt_path: "2027/nota.pdf",
+      receipt_name: "nota.pdf",
+      updated_by: "user-1",
+    });
+
+    const expense = buildTransactionPayload({
+      draft: {
+        type: "expense",
+        tanggal: "2027-01-06",
+        categoryId: 1,
+        divisionId: 10,
+        amount: 45_000,
+        keterangan: "Isi bensin",
+      },
+      receiptPath: null,
+      receiptName: null,
+      userId: null,
+    });
+    expect(expense).toMatchObject({
+      category_id: 1,
+      bagian_id: 10,
+      cash_in: 0,
+      cash_out: 45_000,
+    });
   });
 
   it("memvalidasi file bukti", () => {

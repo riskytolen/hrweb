@@ -215,42 +215,51 @@ export function summarizeEntries(entries: LedgerEntry[]): LedgerTotals {
   };
 }
 
+export function entryMatchesFilters(
+  entry: LedgerEntry,
+  filters: LedgerFilters,
+): boolean {
+  const query = filters.search.trim().toLowerCase();
+  const divisionId = filters.divisionId;
+
+  if (!filters.showVoided && entry.status === "Dibatalkan") return false;
+  if (filters.startDate && entry.tanggal < filters.startDate) return false;
+  if (filters.endDate && entry.tanggal > filters.endDate) return false;
+  if (
+    filters.group &&
+    filters.group !== PETTY_CASH_ALL_GROUP &&
+    entry.grupKategori !== filters.group
+  ) {
+    return false;
+  }
+  if (divisionId && divisionId !== PETTY_CASH_ALL_DIVISION) {
+    if (divisionId === "__NONE__") {
+      if (entry.bagian_id != null) return false;
+    } else if (String(entry.bagian_id ?? "") !== divisionId) {
+      return false;
+    }
+  }
+  if (!query) return true;
+
+  const haystack = [
+    entry.tanggal,
+    entry.divisiNama,
+    entry.kategori,
+    entry.subkategori,
+    entry.keterangan,
+    entry.receipt_name ?? "",
+    entry.status,
+  ]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(query);
+}
+
 export function filterLedger(
   entries: LedgerEntry[],
   filters: LedgerFilters,
 ): LedgerEntry[] {
-  const query = filters.search.trim().toLowerCase();
-  const divisionId = filters.divisionId;
-
-  return entries.filter((entry) => {
-    if (!filters.showVoided && entry.status === "Dibatalkan") return false;
-    if (filters.startDate && entry.tanggal < filters.startDate) return false;
-    if (filters.endDate && entry.tanggal > filters.endDate) return false;
-    if (filters.group && filters.group !== PETTY_CASH_ALL_GROUP && entry.grupKategori !== filters.group) {
-      return false;
-    }
-    if (divisionId && divisionId !== PETTY_CASH_ALL_DIVISION) {
-      if (divisionId === "__NONE__") {
-        if (entry.bagian_id != null) return false;
-      } else if (String(entry.bagian_id ?? "") !== divisionId) {
-        return false;
-      }
-    }
-    if (!query) return true;
-
-    const haystack = [
-      entry.tanggal,
-      entry.divisiNama,
-      entry.kategori,
-      entry.subkategori,
-      entry.keterangan,
-      entry.receipt_name ?? "",
-      entry.status,
-    ]
-      .join(" ")
-      .toLowerCase();
-    return haystack.includes(query);
-  });
+  return entries.filter((entry) => entryMatchesFilters(entry, filters));
 }
 
 export function sortLedger(entries: LedgerEntry[], direction: SortDirection): LedgerEntry[] {
@@ -311,13 +320,75 @@ export interface TransactionDraft {
   keterangan: string;
 }
 
+export interface TransactionPayloadInput {
+  draft: TransactionDraft;
+  receiptPath: string | null;
+  receiptName: string | null;
+  userId: string | null;
+}
+
+/** Bentuk payload final; arah kas ditentukan oleh tipe transaksi, bukan nominal. */
+export function buildTransactionPayload({
+  draft,
+  receiptPath,
+  receiptName,
+  userId,
+}: TransactionPayloadInput) {
+  const isIncome = draft.type === "income";
+  return {
+    tanggal: draft.tanggal,
+    category_id: draft.categoryId as number,
+    bagian_id: isIncome ? null : draft.divisionId,
+    unit: null,
+    keterangan: draft.keterangan.trim(),
+    cash_in: isIncome ? draft.amount : 0,
+    cash_out: isIncome ? 0 : draft.amount,
+    receipt_path: receiptPath,
+    receipt_name: receiptName,
+    updated_by: userId,
+  };
+}
+
+export interface TransactionFieldErrors {
+  tanggal?: string;
+  amount?: string;
+  category?: string;
+  division?: string;
+  keterangan?: string;
+}
+
+export function getTransactionDraftErrors(
+  draft: TransactionDraft,
+): TransactionFieldErrors {
+  const errors: TransactionFieldErrors = {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.tanggal)) {
+    errors.tanggal = "Tanggal transaksi belum dipilih.";
+  }
+  if (!Number.isFinite(draft.amount) || draft.amount <= 0) {
+    errors.amount = "Nominal harus lebih dari 0.";
+  } else if (draft.amount > 999_999_999_999) {
+    errors.amount = "Nominal terlalu besar.";
+  }
+  if (!draft.categoryId) errors.category = "Kategori belum dipilih.";
+  if (draft.type === "expense" && !draft.divisionId) {
+    errors.division = "Divisi wajib dipilih untuk pengeluaran.";
+  }
+  if (!draft.keterangan.trim()) {
+    errors.keterangan = "Keterangan wajib diisi.";
+  } else if (draft.keterangan.trim().length > 500) {
+    errors.keterangan = "Keterangan maksimal 500 karakter.";
+  }
+  return errors;
+}
+
 export function validateTransactionDraft(draft: TransactionDraft): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.tanggal)) return "Tanggal transaksi belum dipilih.";
-  if (!Number.isFinite(draft.amount) || draft.amount <= 0) return "Nominal harus lebih dari 0.";
-  if (draft.amount > 999_999_999_999) return "Nominal terlalu besar.";
-  if (!draft.categoryId) return "Kategori belum dipilih.";
-  if (draft.type === "expense" && !draft.divisionId) return "Divisi wajib dipilih untuk pengeluaran.";
-  if (!draft.keterangan.trim()) return "Keterangan wajib diisi.";
-  if (draft.keterangan.trim().length > 500) return "Keterangan maksimal 500 karakter.";
-  return null;
+  const errors = getTransactionDraftErrors(draft);
+  return (
+    errors.tanggal ??
+    errors.amount ??
+    errors.category ??
+    errors.division ??
+    errors.keterangan ??
+    null
+  );
 }

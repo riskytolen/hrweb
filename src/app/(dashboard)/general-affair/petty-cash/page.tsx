@@ -4,18 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownUp,
-  Ban,
   Building2,
   CheckCircle2,
   ChevronDown,
   Download,
-  Eye,
   FileSpreadsheet,
   FileText,
+  Filter,
   FilterX,
   Loader2,
-  Paperclip,
-  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -46,9 +43,6 @@ import {
   PETTY_CASH_RECEIPT_BUCKET,
   buildLedger,
   filterLedger,
-  formatAmount,
-  formatLedgerDate,
-  formatSignedAmount,
   getCurrentBalance,
   sortLedger,
   summarizeEntries,
@@ -58,7 +52,9 @@ import {
   type SortDirection,
 } from "@/lib/petty-cash";
 import { exportLedger, type ExportFormat } from "@/lib/petty-cash-export";
-import TransactionModal from "@/components/petty-cash/TransactionModal";
+import CashBookGrid, {
+  type CashBookGridHandle,
+} from "@/components/petty-cash/CashBookGrid";
 import TransactionDetailModal from "@/components/petty-cash/TransactionDetailModal";
 import VoidModal from "@/components/petty-cash/VoidModal";
 import SettingsModal from "@/components/petty-cash/SettingsModal";
@@ -88,6 +84,12 @@ const SHEET_TABS: { key: ActiveSheet; label: string; icon: typeof Table2 }[] = [
   { key: "divisi", label: "Divisi", icon: Building2 },
 ];
 
+const SHEET_TITLES: Record<ActiveSheet, string> = {
+  "buku-kas": "Buku Kas",
+  kategori: "Kategori",
+  divisi: "Divisi",
+};
+
 const FILTER_GROUP_ORDER = [
   "KATEGORI 1",
   "ANGSURAN",
@@ -97,26 +99,47 @@ const FILTER_GROUP_ORDER = [
   "PEMASUKAN",
 ];
 
+const FILTER_CONTROL =
+  "h-8 rounded-md border border-border/80 bg-card px-2 text-[11px] font-medium text-foreground outline-none transition-colors hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-55";
+
 function groupDisplayName(group: string): string {
   return group === "PEMASUKAN" ? "TOP-UP" : group;
 }
 
 function LoadingGrid() {
   return (
-    <div className="min-h-[430px] p-3">
-      <div className="mb-3 h-8 w-full animate-pulse rounded-md bg-muted" />
-      {Array.from({ length: 7 }).map((_, index) => (
+    <div className="min-h-[420px] bg-card" aria-hidden="true">
+      <div className="flex h-[33px] items-stretch border-b border-slate-300 bg-slate-50/80 dark:border-slate-700 dark:bg-slate-900/40">
+        <div className="w-[88px] border-r border-slate-300 dark:border-slate-700" />
+        <div className="w-8 border-r border-slate-300 dark:border-slate-700" />
+        <div className="h-2.5 w-72 self-center rounded bg-muted px-3" />
+      </div>
+      <div className="flex h-[52px] border-b border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
+        <div className="w-[42px] border-r border-slate-300 dark:border-slate-700" />
+        {Array.from({ length: 10 }).map((_, index) => (
+          <div
+            key={index}
+            className="flex-1 border-r border-slate-300 p-2 last:border-r-0 dark:border-slate-700"
+          >
+            <div className="h-2.5 w-2/3 animate-pulse rounded bg-muted" />
+          </div>
+        ))}
+      </div>
+      {Array.from({ length: 8 }).map((_, rowIndex) => (
         <div
-          key={index}
-          className="flex items-center gap-4 border-b border-border/50 px-2 py-3.5"
-          style={{ opacity: 1 - index * 0.1 }}
+          key={rowIndex}
+          className="flex h-9 border-b border-slate-300 dark:border-slate-700"
+          style={{ opacity: 1 - rowIndex * 0.08 }}
         >
-          <div className="h-3 w-6 animate-pulse rounded bg-muted" />
-          <div className="h-3 w-20 animate-pulse rounded bg-muted" />
-          <div className="h-3 w-24 animate-pulse rounded bg-muted" />
-          <div className="h-3 w-36 animate-pulse rounded bg-muted" />
-          <div className="h-3 flex-1 animate-pulse rounded bg-muted" />
-          <div className="h-3 w-20 animate-pulse rounded bg-muted" />
+          <div className="w-[42px] border-r border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-900" />
+          {Array.from({ length: 10 }).map((_, colIndex) => (
+            <div
+              key={colIndex}
+              className="flex-1 border-r border-slate-300 p-2 last:border-r-0 dark:border-slate-700"
+            >
+              <div className="h-2.5 w-full max-w-[100px] animate-pulse rounded bg-muted/70" />
+            </div>
+          ))}
         </div>
       ))}
     </div>
@@ -141,11 +164,9 @@ export default function PettyCashPage() {
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>("buku-kas");
   const [filters, setFilters] = useState<LedgerFilters>({ ...DEFAULT_FILTERS });
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
+  const [gridEditing, setGridEditing] = useState(false);
+  const gridRef = useRef<CashBookGridHandle>(null);
 
-  const [transactionModal, setTransactionModal] = useState<{
-    mode: "create" | "edit";
-    entry?: LedgerEntry;
-  } | null>(null);
   const [detailEntry, setDetailEntry] = useState<LedgerEntry | null>(null);
   const [voidEntry, setVoidEntry] = useState<LedgerEntry | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -268,24 +289,6 @@ export default function PettyCashPage() {
     return () => document.removeEventListener("mousedown", handler);
   }, [exportOpen]);
 
-  const handleRefresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await loadAll();
-      setLoadError(null);
-      notify("success", "Data Diperbarui", "Buku Kas sudah disinkronkan ulang.");
-    } catch (error) {
-      notify(
-        "error",
-        "Gagal Memuat Ulang",
-        error instanceof Error ? error.message : "Terjadi kesalahan.",
-      );
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   const initialBalance = Number(settings?.initial_balance ?? 0);
   const lowThreshold = Number(settings?.low_balance_threshold ?? 0);
 
@@ -332,6 +335,59 @@ export default function PettyCashPage() {
   const hasActiveTransactions = ledger.some((entry) => entry.status !== "Dibatalkan");
   const lowBalance =
     hasActiveTransactions && lowThreshold > 0 && currentBalance < lowThreshold;
+  const controlsLocked = loading || gridEditing;
+
+  const guardEditing = useCallback(() => {
+    if (gridRef.current?.isEditing()) {
+      notify(
+        "error",
+        "Masih Ada Baris Diedit",
+        "Klik ✓ untuk menyimpan atau ✕ untuk membatalkan baris terlebih dahulu.",
+      );
+      return false;
+    }
+    return true;
+  }, [notify]);
+
+  const handleSheetChange = (sheet: ActiveSheet) => {
+    if (sheet === activeSheet) return;
+    if (!guardEditing()) return;
+    setActiveSheet(sheet);
+  };
+
+  const applyFilters = (next: LedgerFilters) => {
+    if (!guardEditing()) return;
+    setFilters(next);
+  };
+
+  const resetFilters = useCallback(() => {
+    if (gridRef.current?.isEditing()) return;
+    setFilters({ ...DEFAULT_FILTERS });
+  }, []);
+
+  const handleSortToggle = () => {
+    if (!guardEditing()) return;
+    setSortDir((previous) => (previous === "desc" ? "asc" : "desc"));
+  };
+
+  const handleRefresh = async () => {
+    if (refreshing || loading) return;
+    if (!guardEditing()) return;
+    setRefreshing(true);
+    try {
+      await loadAll();
+      setLoadError(null);
+      notify("success", "Data Diperbarui", "Buku Kas sudah disinkronkan ulang.");
+    } catch (error) {
+      notify(
+        "error",
+        "Gagal Memuat Ulang",
+        error instanceof Error ? error.message : "Terjadi kesalahan.",
+      );
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const openReceipt = useCallback(
     async (entry: LedgerEntry) => {
@@ -391,20 +447,12 @@ export default function PettyCashPage() {
     }
   };
 
-  const openRow = (entry: LedgerEntry) => {
-    if (canEdit && entry.status === "Aktif") {
-      setTransactionModal({ mode: "edit", entry });
-    } else {
-      setDetailEntry(entry);
-    }
-  };
-
   return (
     <RouteGuard permission="petty-cash">
-      <div className="space-y-4 animate-fade-in">
+      <div className="animate-fade-in space-y-3">
         <PageHeader
           title="Petty Cash"
-          description="Buku kas kecil — catat, telusuri, dan ekspor transaksi."
+          description="Buku kas kecil — catat transaksi langsung di lembar kerja."
           icon={Wallet}
           actions={
             <>
@@ -417,79 +465,24 @@ export default function PettyCashPage() {
               >
                 Pengaturan
               </Button>
-              {canInput && (
+              {activeSheet === "buku-kas" && canInput && (
                 <Button
                   size="sm"
                   icon={Plus}
-                  onClick={() => setTransactionModal({ mode: "create" })}
+                  onClick={() => gridRef.current?.startCreate()}
                   disabled={loading || Boolean(loadError)}
                 >
-                  Tambah Transaksi
+                  Baris Baru
                 </Button>
               )}
             </>
           }
         />
 
-        <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm lg:grid-cols-4">
-          <div className="border-b border-r border-border/70 p-3.5 lg:border-b-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-              Saldo kas saat ini
-            </p>
-            <p
-              className={cn(
-                "mt-1 font-mono text-xl font-bold tabular-nums sm:text-2xl",
-                currentBalance < 0 ? "text-danger" : "text-foreground",
-              )}
-            >
-              {formatCurrency(currentBalance)}
-            </p>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
-              <span>Saldo awal {formatCurrency(initialBalance)}</span>
-              {lowBalance && (
-                <span className="inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 font-semibold text-warning">
-                  <AlertTriangle className="h-3 w-3" />
-                  Di bawah batas
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="border-b border-border/70 p-3.5 lg:border-b-0 lg:border-r">
-            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-              Uang masuk <span className="font-medium normal-case tracking-normal">(filter)</span>
-            </p>
-            <p className="mt-1 font-mono text-xl font-bold tabular-nums text-success sm:text-2xl">
-              {formatCurrency(totals.totalIn)}
-            </p>
-            <p className="mt-1 text-[10px] text-muted-foreground">Top-up &amp; pemasukan aktif</p>
-          </div>
-          <div className="border-r border-border/70 p-3.5">
-            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-              Uang keluar <span className="font-medium normal-case tracking-normal">(filter)</span>
-            </p>
-            <p className="mt-1 font-mono text-xl font-bold tabular-nums text-danger sm:text-2xl">
-              {formatCurrency(totals.totalOut)}
-            </p>
-            <p className="mt-1 text-[10px] text-muted-foreground">Pengeluaran aktif</p>
-          </div>
-          <div className="p-3.5">
-            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-              Baris tampil
-            </p>
-            <p className="mt-1 font-mono text-xl font-bold tabular-nums text-foreground sm:text-2xl">
-              {totals.totalCount}
-            </p>
-            <p className="mt-1 text-[10px] text-muted-foreground">
-              {totals.activeCount} aktif
-              {totals.voidCount > 0 ? ` · ${totals.voidCount} dibatalkan` : ""}
-            </p>
-          </div>
-        </div>
-
         {loadError && (
           <div
             role="alert"
-            className="flex flex-col gap-3 rounded-xl border border-danger/25 bg-danger/[0.06] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-3 rounded-lg border border-danger/25 bg-danger/[0.06] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
@@ -519,112 +512,135 @@ export default function PettyCashPage() {
           </div>
         )}
 
-        <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
-          <div className="flex flex-col gap-3 border-b border-border/70 bg-card px-3 py-2.5 lg:flex-row lg:items-center lg:justify-between">
-            <div
-              role="tablist"
-              aria-label="Lembar Petty Cash"
-              className="flex items-center gap-1 overflow-x-auto"
-            >
-              {SHEET_TABS.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeSheet === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setActiveSheet(tab.key)}
-                    className={cn(
-                      "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-all",
-                      active
-                        ? "border-primary/30 bg-primary/[0.08] text-primary shadow-sm"
-                        : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {tab.label}
-                  </button>
-                );
-              })}
+        <section className="overflow-hidden rounded-lg border border-slate-300 bg-card shadow-sm dark:border-slate-700">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-card px-3 py-2 dark:border-slate-700">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                <FileSpreadsheet className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-foreground">
+                  Petty Cash — {SHEET_TITLES[activeSheet]}
+                </p>
+                <p className="text-[10px] text-muted-foreground">
+                  {activeSheet === "buku-kas"
+                    ? `Lembar kerja keuangan · ${ledger.length} baris`
+                    : activeSheet === "kategori"
+                      ? "Master kategori pengeluaran & top-up"
+                      : "Master divisi pengeluaran"}
+                </p>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {activeSheet === "buku-kas" && (
-                <>
+            {activeSheet === "buku-kas" && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div
+                  className="flex items-center gap-2 rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1 dark:border-slate-700 dark:bg-slate-900/50"
+                  title={`Saldo awal ${formatCurrency(initialBalance)}`}
+                >
+                  <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+                    Saldo kas
+                  </span>
+                  <span
+                    className={cn(
+                      "font-mono text-[12px] font-bold tabular-nums",
+                      currentBalance < 0 ? "text-danger" : "text-foreground",
+                    )}
+                  >
+                    {formatCurrency(currentBalance)}
+                  </span>
+                  {lowBalance && (
+                    <span
+                      className="inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[9px] font-semibold text-warning"
+                      title={`Di bawah batas ${formatCurrency(lowThreshold)}`}
+                    >
+                      <AlertTriangle className="h-3 w-3" />
+                      Rendah
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleRefresh()}
+                  disabled={refreshing || controlsLocked}
+                  title="Muat ulang data"
+                  aria-label="Muat ulang data Petty Cash"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 dark:border-slate-700"
+                >
+                  <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+                </button>
+
+                <div ref={exportRef} className="relative">
                   <button
                     type="button"
-                    onClick={handleRefresh}
-                    disabled={refreshing || loading}
-                    title="Muat ulang data"
-                    aria-label="Muat ulang data Petty Cash"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50"
+                    onClick={() => setExportOpen((previous) => !previous)}
+                    disabled={loading || displayedEntries.length === 0}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-card px-2.5 text-[11px] font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 dark:border-slate-700"
                   >
-                    <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+                    <Download className="h-3.5 w-3.5" />
+                    Ekspor
+                    <ChevronDown className="h-3 w-3 text-muted-foreground" />
                   </button>
-                  <div ref={exportRef} className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setExportOpen((prev) => !prev)}
-                      disabled={loading || displayedEntries.length === 0}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Ekspor
-                      <ChevronDown className="h-3 w-3 text-muted-foreground" />
-                    </button>
-                    {exportOpen && (
-                      <div className="absolute right-0 z-40 mt-1.5 w-48 overflow-hidden rounded-xl border border-border bg-card p-1 shadow-xl">
-                        <button
-                          type="button"
-                          onClick={() => void handleExport("xlsx")}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-primary/[0.07] hover:text-primary"
-                        >
-                          <FileSpreadsheet className="h-4 w-4 text-success" />
-                          Excel (.xlsx)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleExport("csv")}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-primary/[0.07] hover:text-primary"
-                        >
-                          <FileText className="h-4 w-4 text-primary" />
-                          CSV (.csv)
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
+                  {exportOpen && (
+                    <div className="absolute right-0 z-40 mt-1.5 w-48 overflow-hidden rounded-lg border border-border bg-card p-1 shadow-xl">
+                      <button
+                        type="button"
+                        onClick={() => void handleExport("xlsx")}
+                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-primary/[0.07] hover:text-primary"
+                      >
+                        <FileSpreadsheet className="h-4 w-4 text-success" />
+                        Excel (.xlsx)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleExport("csv")}
+                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-primary/[0.07] hover:text-primary"
+                      >
+                        <FileText className="h-4 w-4 text-primary" />
+                        CSV (.csv)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {activeSheet === "buku-kas" && (
-            <div className="flex flex-wrap items-end gap-2 border-b border-border/70 bg-muted/20 px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-300 bg-slate-50/70 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/30">
+              <span className="mr-0.5 inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+                <Filter className="h-3 w-3" />
+                Filter
+              </span>
               <DatePicker
+                compact
                 value={filters.startDate}
-                onChange={(value) => setFilters((prev) => ({ ...prev, startDate: value }))}
+                onChange={(value) => applyFilters({ ...filters, startDate: value })}
                 placeholder="Dari tanggal"
                 clearable
-                className="w-[146px]"
+                disabled={controlsLocked}
+                className="w-[134px]"
                 ariaLabel="Filter dari tanggal"
               />
               <DatePicker
+                compact
                 value={filters.endDate}
-                onChange={(value) => setFilters((prev) => ({ ...prev, endDate: value }))}
+                onChange={(value) => applyFilters({ ...filters, endDate: value })}
                 placeholder="Sampai tanggal"
                 clearable
-                className="w-[146px]"
+                disabled={controlsLocked}
+                className="w-[134px]"
                 ariaLabel="Filter sampai tanggal"
               />
               <select
                 aria-label="Filter kategori"
                 value={filters.group}
+                disabled={controlsLocked}
                 onChange={(event) =>
-                  setFilters((prev) => ({ ...prev, group: event.target.value }))
+                  applyFilters({ ...filters, group: event.target.value })
                 }
-                className="h-[42px] rounded-xl border border-border/80 bg-card px-2.5 text-xs font-medium text-foreground outline-none transition-colors hover:border-primary/40 focus:border-primary focus:ring-4 focus:ring-primary/10"
+                className={FILTER_CONTROL}
               >
                 <option value={PETTY_CASH_ALL_GROUP}>Semua Kategori</option>
                 {groupOptions.map((group) => (
@@ -636,10 +652,11 @@ export default function PettyCashPage() {
               <select
                 aria-label="Filter divisi"
                 value={filters.divisionId}
+                disabled={controlsLocked}
                 onChange={(event) =>
-                  setFilters((prev) => ({ ...prev, divisionId: event.target.value }))
+                  applyFilters({ ...filters, divisionId: event.target.value })
                 }
-                className="h-[42px] rounded-xl border border-border/80 bg-card px-2.5 text-xs font-medium text-foreground outline-none transition-colors hover:border-primary/40 focus:border-primary focus:ring-4 focus:ring-primary/10"
+                className={FILTER_CONTROL}
               >
                 <option value={PETTY_CASH_ALL_DIVISION}>Semua Divisi</option>
                 {divisionOptions.map((division) => (
@@ -649,25 +666,27 @@ export default function PettyCashPage() {
                 ))}
                 <option value="__NONE__">Tanpa Divisi (Top-up)</option>
               </select>
-              <div className="relative min-w-[190px] flex-1 sm:flex-none">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <div className="relative min-w-[180px] flex-1 sm:flex-none">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                 <input
                   type="text"
                   value={filters.search}
+                  disabled={controlsLocked}
                   onChange={(event) =>
-                    setFilters((prev) => ({ ...prev, search: event.target.value }))
+                    applyFilters({ ...filters, search: event.target.value })
                   }
-                  placeholder="Cari keterangan, kategori, divisi..."
+                  placeholder="Cari keterangan, kategori, divisi…"
                   aria-label="Cari transaksi"
-                  className="h-[42px] w-full rounded-xl border border-border/80 bg-card pl-9 pr-3 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 hover:border-primary/40 focus:border-primary focus:ring-4 focus:ring-primary/10 sm:w-[240px]"
+                  className="h-8 w-full rounded-md border border-border/80 bg-card pl-8 pr-2.5 text-[11px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-55 sm:w-[220px]"
                 />
               </div>
-              <label className="flex h-[42px] cursor-pointer items-center gap-2 rounded-xl border border-border/80 bg-card px-2.5 text-[11px] font-medium text-muted-foreground">
+              <label className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 text-[10.5px] font-medium text-muted-foreground has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
                 <input
                   type="checkbox"
                   checked={filters.showVoided}
+                  disabled={controlsLocked}
                   onChange={(event) =>
-                    setFilters((prev) => ({ ...prev, showVoided: event.target.checked }))
+                    applyFilters({ ...filters, showVoided: event.target.checked })
                   }
                   className="h-3.5 w-3.5 accent-[var(--primary)]"
                 />
@@ -675,9 +694,10 @@ export default function PettyCashPage() {
               </label>
               <button
                 type="button"
-                onClick={() => setSortDir((prev) => (prev === "desc" ? "asc" : "desc"))}
+                onClick={handleSortToggle}
+                disabled={controlsLocked}
                 title="Ubah urutan tanggal"
-                className="inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-border/80 bg-card px-2.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 text-[10.5px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
               >
                 <ArrowDownUp className="h-3.5 w-3.5" />
                 {sortDir === "desc" ? "Terbaru dulu" : "Terlama dulu"}
@@ -685,8 +705,9 @@ export default function PettyCashPage() {
               {hasActiveFilter && (
                 <button
                   type="button"
-                  onClick={() => setFilters({ ...DEFAULT_FILTERS })}
-                  className="inline-flex h-[42px] items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/[0.07]"
+                  onClick={resetFilters}
+                  disabled={controlsLocked}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[10.5px] font-semibold text-primary transition-colors hover:bg-primary/[0.07] disabled:cursor-not-allowed disabled:opacity-55"
                 >
                   <FilterX className="h-3.5 w-3.5" />
                   Reset filter
@@ -712,313 +733,82 @@ export default function PettyCashPage() {
               notify={notify}
             />
           ) : (
-            <>
-              <div className="max-h-[calc(100dvh-21rem)] min-h-[430px] overflow-auto">
-                <table className="w-full min-w-[1296px] table-fixed border-collapse text-left">
-                  <colgroup>
-                    <col className="w-[46px]" />
-                    <col className="w-[92px]" />
-                    <col className="w-[112px]" />
-                    <col className="w-[134px]" />
-                    <col className="w-[176px]" />
-                    <col />
-                    <col className="w-[116px]" />
-                    <col className="w-[116px]" />
-                    <col className="w-[124px]" />
-                    <col className="w-[64px]" />
-                    <col className="w-[102px]" />
-                  </colgroup>
-                  <thead className="sticky top-0 z-20">
-                    <tr className="bg-muted text-[10px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
-                      <th className="border-b border-r border-border/80 px-2 py-2.5 text-center font-bold">
-                        No.
-                      </th>
-                      <th className="border-b border-r border-border/80 px-2.5 py-2.5 font-bold">
-                        Tanggal
-                      </th>
-                      <th className="border-b border-r border-border/80 px-2.5 py-2.5 font-bold">
-                        Divisi
-                      </th>
-                      <th className="border-b border-r border-border/80 px-2.5 py-2.5 font-bold">
-                        Kategori
-                      </th>
-                      <th className="border-b border-r border-border/80 px-2.5 py-2.5 font-bold">
-                        Subkategori
-                      </th>
-                      <th className="border-b border-r border-border/80 px-2.5 py-2.5 font-bold">
-                        Keterangan
-                      </th>
-                      <th className="border-b border-r border-border/80 px-2.5 py-2.5 text-right font-bold">
-                        Uang Masuk (Rp)
-                      </th>
-                      <th className="border-b border-r border-border/80 px-2.5 py-2.5 text-right font-bold">
-                        Uang Keluar (Rp)
-                      </th>
-                      <th className="border-b border-r border-border/80 px-2.5 py-2.5 text-right font-bold">
-                        Saldo (Rp)
-                      </th>
-                      <th className="border-b border-r border-border/80 px-1.5 py-2.5 text-center font-bold">
-                        Bukti
-                      </th>
-                      <th className="border-b border-border/80 px-1.5 py-2.5 text-center font-bold">
-                        Aksi
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {displayedEntries.length === 0 ? (
-                      <tr>
-                        <td colSpan={11} className="h-[330px] px-6 text-center align-middle">
-                          {transactions.length === 0 ? (
-                            <div className="mx-auto max-w-md space-y-3">
-                              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-muted">
-                                <Table2 className="h-5 w-5 text-muted-foreground" />
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-foreground">
-                                  Buku Kas masih kosong
-                                </p>
-                                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                                  Mulai catat pengeluaran atau top-up. Kategori dan divisi sudah
-                                  mengikuti sheet DATA BARU PATTY CASH.
-                                </p>
-                              </div>
-                              {canInput && (
-                                <Button
-                                  size="sm"
-                                  icon={Plus}
-                                  onClick={() => setTransactionModal({ mode: "create" })}
-                                >
-                                  Catat Transaksi Pertama
-                                </Button>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="mx-auto max-w-md space-y-3">
-                              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-muted">
-                                <Search className="h-5 w-5 text-muted-foreground" />
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-foreground">
-                                  Tidak ada transaksi yang cocok
-                                </p>
-                                <p className="mt-1 text-xs text-muted-foreground">
-                                  Ubah periode, kategori, divisi, atau kata pencarian.
-                                </p>
-                              </div>
-                              {hasActiveFilter && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  icon={FilterX}
-                                  onClick={() => setFilters({ ...DEFAULT_FILTERS })}
-                                >
-                                  Reset Filter
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ) : (
-                      displayedEntries.map((entry, index) => {
-                        const isVoid = entry.status === "Dibatalkan";
-                        const isIncome = entry.cash_in > 0;
-                        const hasReceipt = Boolean(entry.receipt_path || entry.receipt_url);
-                        return (
-                          <tr
-                            key={entry.id}
-                            onDoubleClick={(event) => {
-                              if ((event.target as HTMLElement).closest("button")) return;
-                              openRow(entry);
-                            }}
-                            className={cn(
-                              "border-b border-border/50 align-middle text-[11.5px]",
-                              isVoid
-                                ? "bg-muted/25 text-muted-foreground"
-                                : "text-foreground hover:bg-primary/[0.035]",
-                            )}
-                          >
-                            <td className="border-r border-border/50 px-2 py-2 text-center font-mono text-[10.5px] text-muted-foreground">
-                              {index + 1}
-                            </td>
-                            <td className="whitespace-nowrap border-r border-border/50 px-2.5 py-2 font-mono text-[10.5px] text-muted-foreground">
-                              {formatLedgerDate(entry.tanggal)}
-                            </td>
-                            <td
-                              className="truncate border-r border-border/50 px-2.5 py-2 text-[11px] font-medium"
-                              title={entry.divisiNama}
-                            >
-                              {entry.divisiNama}
-                            </td>
-                            <td
-                              className="truncate border-r border-border/50 px-2.5 py-2 text-[10.5px] font-semibold"
-                              title={entry.kategori}
-                            >
-                              {entry.kategori}
-                            </td>
-                            <td
-                              className={cn(
-                                "truncate border-r border-border/50 px-2.5 py-2 text-[11px]",
-                                isVoid && "line-through",
-                              )}
-                              title={entry.subkategori}
-                            >
-                              {entry.subkategori}
-                            </td>
-                            <td className="border-r border-border/50 px-2.5 py-2">
-                              {isVoid && (
-                                <span className="mr-1.5 inline-flex rounded bg-danger/10 px-1 py-0.5 align-middle text-[8.5px] font-bold uppercase tracking-wide text-danger">
-                                  Dibatalkan
-                                </span>
-                              )}
-                              <span
-                                className={cn(
-                                  "break-words",
-                                  isVoid && "line-through",
-                                )}
-                              >
-                                {entry.keterangan}
-                              </span>
-                            </td>
-                            <td
-                              className={cn(
-                                "border-r border-border/50 px-2.5 py-2 text-right font-mono tabular-nums",
-                                isIncome && !isVoid ? "font-semibold text-success" : "text-muted-foreground",
-                                isVoid && "line-through",
-                              )}
-                            >
-                              {isIncome ? formatAmount(entry.cash_in) : "—"}
-                            </td>
-                            <td
-                              className={cn(
-                                "border-r border-border/50 px-2.5 py-2 text-right font-mono tabular-nums",
-                                !isIncome && !isVoid ? "font-semibold text-danger" : "text-muted-foreground",
-                                isVoid && "line-through",
-                              )}
-                            >
-                              {!isIncome ? formatAmount(entry.cash_out) : "—"}
-                            </td>
-                            <td
-                              className={cn(
-                                "border-r border-border/50 px-2.5 py-2 text-right font-mono font-semibold tabular-nums",
-                                entry.saldoSetelah != null && entry.saldoSetelah < 0
-                                  ? "text-danger"
-                                  : "text-foreground",
-                                isVoid && "text-muted-foreground",
-                              )}
-                            >
-                              {entry.saldoSetelah == null
-                                ? "—"
-                                : formatSignedAmount(entry.saldoSetelah)}
-                            </td>
-                            <td className="border-r border-border/50 px-1.5 py-2 text-center">
-                              {hasReceipt ? (
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    void openReceipt(entry);
-                                  }}
-                                  title={`Lihat bukti${entry.receipt_name ? `: ${entry.receipt_name}` : ""}`}
-                                  aria-label={`Lihat bukti transaksi ${entry.keterangan}`}
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-primary transition-colors hover:bg-primary/10"
-                                >
-                                  <Paperclip className="h-3.5 w-3.5" />
-                                </button>
-                              ) : (
-                                <span className="text-muted-foreground/60">—</span>
-                              )}
-                            </td>
-                            <td className="px-1.5 py-2">
-                              <div className="flex items-center justify-center gap-0.5">
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    setDetailEntry(entry);
-                                  }}
-                                  title="Detail transaksi"
-                                  aria-label={`Detail transaksi ${entry.keterangan}`}
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                >
-                                  <Eye className="h-3.5 w-3.5" />
-                                </button>
-                                {canEdit && !isVoid && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        setTransactionModal({ mode: "edit", entry });
-                                      }}
-                                      title="Ubah transaksi"
-                                      aria-label={`Ubah transaksi ${entry.keterangan}`}
-                                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        setVoidEntry(entry);
-                                      }}
-                                      title="Batalkan transaksi"
-                                      aria-label={`Batalkan transaksi ${entry.keterangan}`}
-                                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-danger/10 hover:text-danger"
-                                    >
-                                      <Ban className="h-3.5 w-3.5" />
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                  {displayedEntries.length > 0 && (
-                    <tfoot className="sticky bottom-0 z-10 bg-muted/95 backdrop-blur">
-                      <tr className="border-t border-border bg-muted/90 text-[10.5px] font-bold">
-                        <td
-                          colSpan={5}
-                          className="border-r border-border/70 px-3 py-2.5 text-right uppercase tracking-[0.1em] text-muted-foreground"
-                        >
-                          Total sesuai filter
-                        </td>
-                        <td className="border-r border-border/70 px-2.5 py-2.5 text-muted-foreground">
-                          {totals.activeCount} transaksi aktif
-                          {totals.voidCount > 0 ? ` · ${totals.voidCount} dibatalkan` : ""}
-                        </td>
-                        <td className="border-r border-border/70 px-2.5 py-2.5 text-right font-mono tabular-nums text-success">
-                          {formatAmount(totals.totalIn)}
-                        </td>
-                        <td className="border-r border-border/70 px-2.5 py-2.5 text-right font-mono tabular-nums text-danger">
-                          {formatAmount(totals.totalOut)}
-                        </td>
-                        <td className="border-r border-border/70 px-2.5 py-2.5" />
-                        <td colSpan={2} className="px-2.5 py-2.5" />
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card px-3 py-2 text-[10.5px] text-muted-foreground">
-                <span>
-                  Menampilkan <span className="font-semibold text-foreground">{displayedEntries.length}</span> dari{" "}
-                  <span className="font-semibold text-foreground">{ledger.length}</span> baris Buku Kas
-                  {hasActiveFilter ? " (sesuai filter)" : ""}
-                </span>
-                <span className="hidden sm:inline">
-                  {canEdit
-                    ? "Klik dua kali baris untuk mengubah · Geser tabel untuk kolom lain"
-                    : "Klik ikon mata untuk detail · Geser tabel untuk kolom lain"}
-                </span>
-              </div>
-            </>
+            <CashBookGrid
+              ref={gridRef}
+              entries={displayedEntries}
+              ledgerCount={ledger.length}
+              categories={categories}
+              divisions={divisions}
+              filters={filters}
+              totals={totals}
+              currentBalance={currentBalance}
+              canInput={canInput}
+              canEdit={canEdit}
+              hasActiveFilter={hasActiveFilter}
+              onSaved={fetchTransactions}
+              onResetFilters={resetFilters}
+              onOpenReceipt={(entry) => void openReceipt(entry)}
+              onOpenDetail={setDetailEntry}
+              onVoid={setVoidEntry}
+              notify={notify}
+              onEditingChange={setGridEditing}
+            />
           )}
+
+          <div className="flex flex-col border-t border-slate-300 bg-slate-100 sm:flex-row sm:items-stretch dark:border-slate-700 dark:bg-slate-800/90">
+            <div
+              role="tablist"
+              aria-label="Lembar Petty Cash"
+              className="flex items-stretch overflow-x-auto"
+            >
+              {SHEET_TABS.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeSheet === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => handleSheetChange(tab.key)}
+                    className={cn(
+                      "relative inline-flex shrink-0 items-center gap-1.5 border-r border-slate-300 px-3.5 py-2 text-[11px] font-semibold transition-colors dark:border-slate-700",
+                      active
+                        ? "bg-card text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                        : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-2 text-[10px] text-muted-foreground">
+              {activeSheet === "buku-kas" ? (
+                <>
+                  <span>
+                    Menampilkan{" "}
+                    <span className="font-semibold text-foreground">{displayedEntries.length}</span>{" "}
+                    dari{" "}
+                    <span className="font-semibold text-foreground">{ledger.length}</span>{" "}
+                    baris
+                    {hasActiveFilter ? " (sesuai filter)" : ""}
+                  </span>
+                  <span className="hidden truncate lg:inline">
+                    {gridEditing
+                      ? "Enter = sel berikutnya · Ctrl+Enter = simpan · ✓ / ✕ di kolom Aksi"
+                      : "Saldo berjalan otomatis · tidak berubah karena filter"}
+                  </span>
+                </>
+              ) : activeSheet === "kategori" ? (
+                <span>Master kategori Petty Cash</span>
+              ) : (
+                <span>Master divisi Petty Cash</span>
+              )}
+            </div>
+          </div>
         </section>
 
         <p className="px-1 text-[10.5px] leading-relaxed text-muted-foreground">
@@ -1026,18 +816,6 @@ export default function PettyCashPage() {
           tidak berubah mengikuti filter. Transaksi yang dibatalkan tetap tersimpan sebagai jejak
           audit dan tidak memengaruhi saldo.
         </p>
-
-        {transactionModal && (
-          <TransactionModal
-            mode={transactionModal.mode}
-            transaction={transactionModal.entry ?? null}
-            categories={categories}
-            divisions={divisions}
-            onClose={() => setTransactionModal(null)}
-            onSaved={fetchTransactions}
-            notify={notify}
-          />
-        )}
 
         {detailEntry && (
           <TransactionDetailModal
