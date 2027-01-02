@@ -3,14 +3,13 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
   type RefObject,
 } from "react";
-import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
-import { cn } from "@/lib/utils";
 import {
   PETTY_CASH_ZOOM_DEFAULT,
   PETTY_CASH_ZOOM_MAX,
@@ -18,31 +17,38 @@ import {
   PETTY_CASH_ZOOM_STORAGE_KEY,
   clampZoomPercent,
   fitZoomPercent,
-  nextZoomInPercent,
-  nextZoomOutPercent,
   parseStoredZoom,
+  pinchZoomPercent,
+  wheelZoomFactor,
   type PettyCashSheetKey,
 } from "@/lib/petty-cash-zoom";
 
+const WHEEL_COMMIT_DELAY_MS = 180;
+const WHEEL_LINE_HEIGHT_PX = 16;
+
 export interface SheetZoomController {
   zoomPercent: number;
-  fitMode: boolean;
   viewportRef: RefObject<HTMLDivElement | null>;
-  zoomIn: () => void;
-  zoomOut: () => void;
-  resetZoom: () => void;
-  fitToWidth: () => void;
+  applyGestureZoom: (nextPercent: number) => void;
+  commitGestureZoom: () => void;
 }
 
 /**
  * Mengelola tingkat zoom lembar Petty Cash. Tanpa preferensi tersimpan,
- * tampilan otomatis memakai mode "Pas layar" agar tabel tidak terpotong.
+ * tampilan otomatis memakai mode pas layar agar tabel tidak terpotong.
+ * Zoom manual dilakukan lewat gestur cubit (touch) atau Ctrl + wheel/cubit trackpad.
  */
 export function useSheetZoom(activeSheet: PettyCashSheetKey): SheetZoomController {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [zoomPercent, setZoomPercent] = useState<number>(PETTY_CASH_ZOOM_DEFAULT);
   const [fitMode, setFitMode] = useState(false);
   const [preferenceReady, setPreferenceReady] = useState(false);
+  const zoomRef = useRef<number>(PETTY_CASH_ZOOM_DEFAULT);
+  const manualRef = useRef(false);
+
+  useLayoutEffect(() => {
+    zoomRef.current = zoomPercent;
+  }, [zoomPercent]);
 
   useEffect(() => {
     let stored: number | null = null;
@@ -55,9 +61,12 @@ export function useSheetZoom(activeSheet: PettyCashSheetKey): SheetZoomControlle
     }
     /* eslint-disable react-hooks/set-state-in-effect */
     if (stored !== null) {
+      manualRef.current = true;
+      zoomRef.current = stored;
       setZoomPercent(stored);
       setFitMode(false);
     } else {
+      manualRef.current = false;
       setFitMode(true);
     }
     setPreferenceReady(true);
@@ -68,6 +77,7 @@ export function useSheetZoom(activeSheet: PettyCashSheetKey): SheetZoomControlle
     const element = viewportRef.current;
     if (!element) return;
     const next = fitZoomPercent(element.clientWidth, activeSheet);
+    zoomRef.current = next;
     setZoomPercent((current) => (current === next ? current : next));
   }, [activeSheet]);
 
@@ -86,152 +96,351 @@ export function useSheetZoom(activeSheet: PettyCashSheetKey): SheetZoomControlle
     return () => observer.disconnect();
   }, [applyFit, fitMode, preferenceReady]);
 
-  const setManualZoom = useCallback((next: number) => {
-    const clamped = clampZoomPercent(next);
+  const applyGestureZoom = useCallback((nextPercent: number) => {
+    const clamped = clampZoomPercent(nextPercent);
+    manualRef.current = true;
+    zoomRef.current = clamped;
     setFitMode(false);
-    setZoomPercent(clamped);
+    setZoomPercent((current) => (current === clamped ? current : clamped));
+  }, []);
+
+  const commitGestureZoom = useCallback(() => {
+    if (!manualRef.current) return;
     try {
-      window.localStorage.setItem(PETTY_CASH_ZOOM_STORAGE_KEY, String(clamped));
+      window.localStorage.setItem(
+        PETTY_CASH_ZOOM_STORAGE_KEY,
+        String(clampZoomPercent(zoomRef.current)),
+      );
     } catch {
       // Penyimpanan preferensi opsional; abaikan jika tidak tersedia.
     }
   }, []);
 
-  const zoomIn = useCallback(() => {
-    setManualZoom(nextZoomInPercent(zoomPercent));
-  }, [setManualZoom, zoomPercent]);
-
-  const zoomOut = useCallback(() => {
-    setManualZoom(nextZoomOutPercent(zoomPercent));
-  }, [setManualZoom, zoomPercent]);
-
-  const resetZoom = useCallback(() => {
-    setManualZoom(PETTY_CASH_ZOOM_DEFAULT);
-  }, [setManualZoom]);
-
-  const fitToWidth = useCallback(() => {
-    setFitMode(true);
-    try {
-      window.localStorage.removeItem(PETTY_CASH_ZOOM_STORAGE_KEY);
-    } catch {
-      // Abaikan bila storage tidak tersedia.
-    }
-    const element = viewportRef.current;
-    if (!element) return;
-    const next = fitZoomPercent(element.clientWidth, activeSheet);
-    setZoomPercent((current) => (current === next ? current : next));
-  }, [activeSheet]);
-
   return {
     zoomPercent,
-    fitMode,
     viewportRef,
-    zoomIn,
-    zoomOut,
-    resetZoom,
-    fitToWidth,
+    applyGestureZoom,
+    commitGestureZoom,
   };
-}
-
-interface SheetZoomControlsProps {
-  zoomPercent: number;
-  fitMode: boolean;
-  onZoomIn: () => void;
-  onZoomOut: () => void;
-  onReset: () => void;
-  onFit: () => void;
-}
-
-export function SheetZoomControls({
-  zoomPercent,
-  fitMode,
-  onZoomIn,
-  onZoomOut,
-  onReset,
-  onFit,
-}: SheetZoomControlsProps) {
-  const atMin = zoomPercent <= PETTY_CASH_ZOOM_MIN;
-  const atMax = zoomPercent >= PETTY_CASH_ZOOM_MAX;
-
-  return (
-    <div
-      role="group"
-      aria-label="Zoom tampilan lembar kerja"
-      className="inline-flex h-10 shrink-0 items-center overflow-hidden rounded-md border border-slate-300 bg-card text-foreground lg:h-8 dark:border-slate-700"
-    >
-      <button
-        type="button"
-        onClick={onZoomOut}
-        disabled={atMin}
-        title="Perkecil tampilan"
-        aria-label="Perkecil tampilan"
-        className="inline-flex h-full w-10 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-35 lg:w-8"
-      >
-        <ZoomOut className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
-      </button>
-      <button
-        type="button"
-        onClick={onReset}
-        title="Reset zoom ke 100%"
-        aria-label={`Zoom ${zoomPercent} persen. Reset ke 100 persen`}
-        className="inline-flex h-full min-w-[50px] items-center justify-center border-x border-slate-300 px-1.5 font-mono text-[11px] font-semibold tabular-nums transition-colors hover:bg-muted lg:min-w-[44px] dark:border-slate-700"
-      >
-        {zoomPercent}%
-      </button>
-      <button
-        type="button"
-        onClick={onZoomIn}
-        disabled={atMax}
-        title="Perbesar tampilan"
-        aria-label="Perbesar tampilan"
-        className="inline-flex h-full w-10 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-35 lg:w-8"
-      >
-        <ZoomIn className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
-      </button>
-      <button
-        type="button"
-        onClick={onFit}
-        aria-pressed={fitMode}
-        title="Sesuaikan lebar tabel dengan layar"
-        className={cn(
-          "inline-flex h-full items-center gap-1.5 border-l border-slate-300 px-2.5 text-[10.5px] font-semibold transition-colors lg:px-2 dark:border-slate-700",
-          fitMode
-            ? "bg-primary/10 text-primary"
-            : "text-muted-foreground hover:bg-muted hover:text-foreground",
-        )}
-      >
-        <Maximize2 className="h-3.5 w-3.5 shrink-0" />
-        Pas layar
-      </button>
-    </div>
-  );
 }
 
 interface SheetZoomViewportProps {
   viewportRef: RefObject<HTMLDivElement | null>;
   zoomPercent: number;
   enabled?: boolean;
+  onZoomChange: (nextPercent: number) => void;
+  onZoomCommit: () => void;
   children: ReactNode;
 }
 
+interface PinchGestureState {
+  firstTouchId: number;
+  secondTouchId: number;
+  startDistance: number;
+  startZoom: number;
+  lastRequestedZoom: number;
+  pendingZoom: number | null;
+  rafId: number | null;
+}
+
+interface ZoomAnchorState {
+  scrollEl: HTMLElement;
+  anchorX: number;
+  anchorY: number;
+  contentX: number;
+  contentY: number;
+  /** Pertahankan titik jangkar selama gestur cubit aktif; wheel hanya sekali pakai. */
+  persistent: boolean;
+}
+
+function distanceBetweenTouches(first: Touch, second: Touch): number {
+  return Math.hypot(
+    second.clientX - first.clientX,
+    second.clientY - first.clientY,
+  );
+}
+
+function findTouchById(
+  touches: TouchList,
+  identifier: number,
+): Touch | null {
+  for (let index = 0; index < touches.length; index += 1) {
+    const touch = touches.item(index);
+    if (touch && touch.identifier === identifier) return touch;
+  }
+  return null;
+}
+
+function findScrollableAncestor(
+  target: EventTarget | null,
+  boundary: HTMLElement,
+): HTMLElement | null {
+  let node: Element | null =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null;
+  while (node && node !== boundary) {
+    const style = window.getComputedStyle(node);
+    const scrollableX = style.overflowX === "auto" || style.overflowX === "scroll";
+    const scrollableY = style.overflowY === "auto" || style.overflowY === "scroll";
+    if (scrollableX || scrollableY) return node as HTMLElement;
+    node = node.parentElement;
+  }
+  return null;
+}
+
+function captureAnchor(
+  scrollEl: HTMLElement | null,
+  anchorX: number,
+  anchorY: number,
+  scale: number,
+  persistent: boolean,
+): ZoomAnchorState | null {
+  if (!scrollEl) return null;
+  const safeScale = scale > 0 ? scale : 1;
+  const rect = scrollEl.getBoundingClientRect();
+  return {
+    scrollEl,
+    anchorX,
+    anchorY,
+    contentX: scrollEl.scrollLeft + (anchorX - rect.left) / safeScale,
+    contentY: scrollEl.scrollTop + (anchorY - rect.top) / safeScale,
+    persistent,
+  };
+}
+
 /**
- * Membungkus isi lembar dengan CSS zoom. Dengan `zoom` pada wadah, elemen
- * berlebar 100% otomatis mendapat ruang tata letak / skala sehingga tetap
- * mengisi lebar visual wadah, sementara tabel bisa dipaskan tanpa terpotong.
+ * Membungkus isi lembar dengan CSS zoom. Cubit dua jari dan Ctrl + wheel
+ * mengubah zoom lembar saja tanpa memperbesar halaman, dengan titik jangkar
+ * di tengah jari/kursor agar isi tidak melompat.
  */
 export function SheetZoomViewport({
   viewportRef,
   zoomPercent,
   enabled = true,
+  onZoomChange,
+  onZoomCommit,
   children,
 }: SheetZoomViewportProps) {
+  const pinchRef = useRef<PinchGestureState | null>(null);
+  const anchorRef = useRef<ZoomAnchorState | null>(null);
+  const zoomPercentRef = useRef(zoomPercent);
+  const enabledRef = useRef(enabled);
+  const onZoomChangeRef = useRef(onZoomChange);
+  const onZoomCommitRef = useRef(onZoomCommit);
+
+  useLayoutEffect(() => {
+    enabledRef.current = enabled;
+    onZoomChangeRef.current = onZoomChange;
+    onZoomCommitRef.current = onZoomCommit;
+  });
+
+  useLayoutEffect(() => {
+    zoomPercentRef.current = zoomPercent;
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    if (!enabled || !anchor.scrollEl.isConnected) {
+      anchorRef.current = null;
+      return;
+    }
+    const scale = clampZoomPercent(zoomPercent) / 100;
+    if (scale <= 0) return;
+    const rect = anchor.scrollEl.getBoundingClientRect();
+    anchor.scrollEl.scrollLeft =
+      anchor.contentX - (anchor.anchorX - rect.left) / scale;
+    anchor.scrollEl.scrollTop =
+      anchor.contentY - (anchor.anchorY - rect.top) / scale;
+    if (!anchor.persistent) anchorRef.current = null;
+  }, [enabled, zoomPercent]);
+
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return;
+
+    let wheelCommitTimer: number | null = null;
+    let wheelRawZoom: number | null = null;
+
+    const clearWheelSession = (commit: boolean) => {
+      if (wheelCommitTimer != null) {
+        window.clearTimeout(wheelCommitTimer);
+        wheelCommitTimer = null;
+      }
+      wheelRawZoom = null;
+      if (commit) onZoomCommitRef.current();
+    };
+
+    const finishPinch = (applyPending: boolean) => {
+      const pinch = pinchRef.current;
+      if (!pinch) return;
+      pinchRef.current = null;
+      if (pinch.rafId != null) {
+        window.cancelAnimationFrame(pinch.rafId);
+        pinch.rafId = null;
+      }
+      const pending = pinch.pendingZoom;
+      pinch.pendingZoom = null;
+      if (
+        applyPending &&
+        pending != null &&
+        pending !== pinch.lastRequestedZoom
+      ) {
+        pinch.lastRequestedZoom = pending;
+        const anchor = anchorRef.current;
+        if (anchor) anchor.persistent = false;
+        onZoomChangeRef.current(pending);
+      } else {
+        anchorRef.current = null;
+      }
+      onZoomCommitRef.current();
+    };
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (!enabledRef.current) return;
+      if (pinchRef.current || event.touches.length < 2) return;
+      const first = event.touches.item(0);
+      const second = event.touches.item(1);
+      if (!first || !second) return;
+      const startDistance = distanceBetweenTouches(first, second);
+      if (startDistance <= 0) return;
+
+      clearWheelSession(true);
+      const startZoom = clampZoomPercent(zoomPercentRef.current);
+      pinchRef.current = {
+        firstTouchId: first.identifier,
+        secondTouchId: second.identifier,
+        startDistance,
+        startZoom,
+        lastRequestedZoom: startZoom,
+        pendingZoom: null,
+        rafId: null,
+      };
+
+      const anchorX = (first.clientX + second.clientX) / 2;
+      const anchorY = (first.clientY + second.clientY) / 2;
+      anchorRef.current = captureAnchor(
+        findScrollableAncestor(event.target, element),
+        anchorX,
+        anchorY,
+        startZoom / 100,
+        true,
+      );
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      const pinch = pinchRef.current;
+      if (!pinch) return;
+      if (event.touches.length < 2) return;
+      if (!enabledRef.current) {
+        finishPinch(false);
+        return;
+      }
+      const first = findTouchById(event.touches, pinch.firstTouchId);
+      const second = findTouchById(event.touches, pinch.secondTouchId);
+      if (!first || !second) {
+        finishPinch(true);
+        return;
+      }
+      if (event.cancelable) event.preventDefault();
+
+      const nextZoom = pinchZoomPercent(
+        pinch.startZoom,
+        pinch.startDistance,
+        distanceBetweenTouches(first, second),
+      );
+      pinch.pendingZoom = nextZoom;
+      if (pinch.rafId != null) return;
+      pinch.rafId = window.requestAnimationFrame(() => {
+        const active = pinchRef.current;
+        if (!active) return;
+        active.rafId = null;
+        const pending = active.pendingZoom;
+        active.pendingZoom = null;
+        if (pending == null || pending === active.lastRequestedZoom) return;
+        active.lastRequestedZoom = pending;
+        onZoomChangeRef.current(pending);
+      });
+    };
+
+    const handleTouchEnd = (event: TouchEvent) => {
+      if (!pinchRef.current) return;
+      if (event.type === "touchcancel" || event.touches.length < 2) {
+        finishPinch(event.type !== "touchcancel");
+      }
+    };
+
+    const handleWheel = (event: WheelEvent) => {
+      if (!enabledRef.current || !event.ctrlKey) return;
+      event.preventDefault();
+      if (event.deltaY === 0 || pinchRef.current) return;
+
+      const pageHeight = window.innerHeight || 800;
+      const delta =
+        event.deltaMode === 1
+          ? event.deltaY * WHEEL_LINE_HEIGHT_PX
+          : event.deltaMode === 2
+            ? event.deltaY * pageHeight
+            : event.deltaY;
+      const baseZoom = wheelRawZoom ?? zoomPercentRef.current;
+      const rawNext = Math.min(
+        PETTY_CASH_ZOOM_MAX,
+        Math.max(PETTY_CASH_ZOOM_MIN, baseZoom * wheelZoomFactor(delta)),
+      );
+      wheelRawZoom = rawNext;
+      const nextZoom = Math.round(rawNext);
+      if (nextZoom !== zoomPercentRef.current) {
+        anchorRef.current = captureAnchor(
+          findScrollableAncestor(event.target, element),
+          event.clientX,
+          event.clientY,
+          zoomPercentRef.current / 100,
+          false,
+        );
+        onZoomChangeRef.current(nextZoom);
+      }
+      if (wheelCommitTimer != null) {
+        window.clearTimeout(wheelCommitTimer);
+      }
+      wheelCommitTimer = window.setTimeout(() => {
+        wheelCommitTimer = null;
+        wheelRawZoom = null;
+        onZoomCommitRef.current();
+      }, WHEEL_COMMIT_DELAY_MS);
+    };
+
+    element.addEventListener("touchstart", handleTouchStart, { passive: true });
+    element.addEventListener("touchmove", handleTouchMove, { passive: false });
+    element.addEventListener("touchend", handleTouchEnd, { passive: true });
+    element.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    element.addEventListener("wheel", handleWheel, { passive: false });
+
+    return () => {
+      element.removeEventListener("touchstart", handleTouchStart);
+      element.removeEventListener("touchmove", handleTouchMove);
+      element.removeEventListener("touchend", handleTouchEnd);
+      element.removeEventListener("touchcancel", handleTouchEnd);
+      element.removeEventListener("wheel", handleWheel);
+      const hadWheelSession = wheelCommitTimer != null;
+      const pinch = pinchRef.current;
+      if (pinch?.rafId != null) window.cancelAnimationFrame(pinch.rafId);
+      pinchRef.current = null;
+      anchorRef.current = null;
+      clearWheelSession(hadWheelSession);
+    };
+  }, [viewportRef]);
+
   const scale = clampZoomPercent(zoomPercent) / 100;
   const innerStyle: CSSProperties | undefined = enabled
     ? { zoom: scale }
     : undefined;
 
   return (
-    <div ref={viewportRef} className="relative overflow-hidden bg-card">
+    <div
+      ref={viewportRef}
+      className="relative overflow-hidden bg-card"
+      style={{ touchAction: "pan-x pan-y" }}
+    >
       <div style={innerStyle}>{children}</div>
     </div>
   );

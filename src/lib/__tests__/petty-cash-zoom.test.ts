@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  PETTY_CASH_WHEEL_ZOOM_MAX_STEP,
   PETTY_CASH_ZOOM_DEFAULT,
   PETTY_CASH_ZOOM_MAX,
   PETTY_CASH_ZOOM_MIN,
   clampZoomPercent,
   fitZoomPercent,
-  nextZoomInPercent,
-  nextZoomOutPercent,
   parseStoredZoom,
+  pinchZoomPercent,
+  wheelZoomFactor,
 } from "@/lib/petty-cash-zoom";
 
 describe("petty-cash zoom helpers", () => {
@@ -18,15 +19,31 @@ describe("petty-cash zoom helpers", () => {
     expect(clampZoomPercent(84.6)).toBe(85);
   });
 
-  it("melangkah 10% dan menghormati batas", () => {
-    expect(nextZoomInPercent(100)).toBe(110);
-    expect(nextZoomOutPercent(100)).toBe(90);
-    expect(nextZoomInPercent(84)).toBe(90);
-    expect(nextZoomOutPercent(84)).toBe(80);
-    expect(nextZoomInPercent(150)).toBe(150);
-    expect(nextZoomOutPercent(20)).toBe(20);
-    expect(nextZoomOutPercent(25)).toBe(20);
-    expect(nextZoomOutPercent(28)).toBe(20);
+  it("menghitung zoom dari rasio jarak pada gestur cubit dua jari", () => {
+    expect(pinchZoomPercent(50, 100, 150)).toBe(75);
+    expect(pinchZoomPercent(50, 100, 50)).toBe(25);
+    expect(pinchZoomPercent(100, 100, 200)).toBe(PETTY_CASH_ZOOM_MAX);
+    expect(pinchZoomPercent(30, 100, 10)).toBe(PETTY_CASH_ZOOM_MIN);
+    expect(pinchZoomPercent(84, 120, 120)).toBe(84);
+    expect(pinchZoomPercent(50, 0, 100)).toBe(50);
+    expect(pinchZoomPercent(50, 100, Number.NaN)).toBe(50);
+  });
+
+  it("menghitung faktor zoom trackpad dengan batas langkah aman", () => {
+    expect(wheelZoomFactor(0)).toBe(1);
+    expect(wheelZoomFactor(Number.NaN)).toBe(1);
+    expect(wheelZoomFactor(-100)).toBeCloseTo(
+      Math.exp(PETTY_CASH_WHEEL_ZOOM_MAX_STEP),
+      6,
+    );
+    expect(wheelZoomFactor(100)).toBeCloseTo(
+      Math.exp(-PETTY_CASH_WHEEL_ZOOM_MAX_STEP),
+      6,
+    );
+    expect(wheelZoomFactor(-10)).toBeCloseTo(Math.exp(0.05), 6);
+    expect(wheelZoomFactor(10)).toBeCloseTo(Math.exp(-0.05), 6);
+    expect(wheelZoomFactor(-0.5)).toBeGreaterThan(1);
+    expect(wheelZoomFactor(0.5)).toBeLessThan(1);
   });
 
   it("menghitung zoom pas layar untuk tiap lembar", () => {

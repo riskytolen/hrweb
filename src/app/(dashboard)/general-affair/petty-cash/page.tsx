@@ -50,7 +50,6 @@ import CashBookGrid, {
 } from "@/components/petty-cash/CashBookGrid";
 import CashBookFilters from "@/components/petty-cash/CashBookFilters";
 import {
-  SheetZoomControls,
   SheetZoomViewport,
   useSheetZoom,
 } from "@/components/petty-cash/SheetZoom";
@@ -622,15 +621,6 @@ export default function PettyCashPage() {
                 </div>
                 </>
               )}
-
-              <SheetZoomControls
-                zoomPercent={zoom.zoomPercent}
-                fitMode={zoom.fitMode}
-                onZoomIn={zoom.zoomIn}
-                onZoomOut={zoom.zoomOut}
-                onReset={zoom.resetZoom}
-                onFit={zoom.fitToWidth}
-              />
             </div>
           </div>
 
@@ -652,6 +642,8 @@ export default function PettyCashPage() {
             viewportRef={zoom.viewportRef}
             zoomPercent={zoom.zoomPercent}
             enabled={!loading}
+            onZoomChange={zoom.applyGestureZoom}
+            onZoomCommit={zoom.commitGestureZoom}
           >
             {loading ? (
               <LoadingGrid />

@@ -1,8 +1,11 @@
 export const PETTY_CASH_ZOOM_MIN = 20;
 export const PETTY_CASH_ZOOM_MAX = 150;
-export const PETTY_CASH_ZOOM_STEP = 10;
 export const PETTY_CASH_ZOOM_DEFAULT = 100;
 export const PETTY_CASH_ZOOM_STORAGE_KEY = "petty-cash:zoom";
+/** Sensitivitas cubit trackpad (wheel + Ctrl) per piksel delta. */
+export const PETTY_CASH_WHEEL_ZOOM_SENSITIVITY = 0.005;
+/** Batas perubahan zoom per event wheel agar Ctrl+wheel mouse tidak melompat. */
+export const PETTY_CASH_WHEEL_ZOOM_MAX_STEP = 0.25;
 
 /**
  * Lebar minimum lembar (px) untuk menghitung zoom "Pas layar".
@@ -25,22 +28,40 @@ export function clampZoomPercent(value: number): number {
   );
 }
 
-export function nextZoomInPercent(current: number): number {
-  const normalized = clampZoomPercent(current);
-  const upper =
-    Math.ceil(normalized / PETTY_CASH_ZOOM_STEP) * PETTY_CASH_ZOOM_STEP;
-  return clampZoomPercent(
-    upper === normalized ? upper + PETTY_CASH_ZOOM_STEP : upper,
-  );
+/**
+ * Menghitung zoom baru dari gestur cubit dua jari berdasarkan perbandingan
+ * jarak jari saat ini terhadap jarak awal.
+ */
+export function pinchZoomPercent(
+  startZoom: number,
+  startDistance: number,
+  currentDistance: number,
+): number {
+  if (
+    !Number.isFinite(startDistance) ||
+    startDistance <= 0 ||
+    !Number.isFinite(currentDistance) ||
+    currentDistance <= 0
+  ) {
+    return clampZoomPercent(startZoom);
+  }
+  return clampZoomPercent(startZoom * (currentDistance / startDistance));
 }
 
-export function nextZoomOutPercent(current: number): number {
-  const normalized = clampZoomPercent(current);
-  const lower =
-    Math.floor(normalized / PETTY_CASH_ZOOM_STEP) * PETTY_CASH_ZOOM_STEP;
-  return clampZoomPercent(
-    lower === normalized ? lower - PETTY_CASH_ZOOM_STEP : lower,
+/**
+ * Faktor pengali zoom untuk gestur trackpad (event wheel dengan Ctrl),
+ * mis. `deltaY` negatif memperbesar dan positif memperkecil.
+ */
+export function wheelZoomFactor(deltaY: number): number {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 1;
+  const exponent = Math.max(
+    -PETTY_CASH_WHEEL_ZOOM_MAX_STEP,
+    Math.min(
+      PETTY_CASH_WHEEL_ZOOM_MAX_STEP,
+      -deltaY * PETTY_CASH_WHEEL_ZOOM_SENSITIVITY,
+    ),
   );
+  return Math.exp(exponent);
 }
 
 /** Persentase zoom agar lebar konten muat penuh pada lebar yang tersedia. */
